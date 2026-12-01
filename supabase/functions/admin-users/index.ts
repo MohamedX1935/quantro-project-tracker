@@ -66,6 +66,7 @@ Deno.serve(async (req: Request) => {
       const rawEmail = body.email ? String(body.email).trim().toLowerCase() : '';
       const firstName = body.firstName ? String(body.firstName).trim() : null;
       const lastName = body.lastName ? String(body.lastName).trim() : null;
+      const specialty = body.specialty ? String(body.specialty).trim() : null;
 
       if (!username || !/^[A-Za-z0-9._-]{2,50}$/.test(username)) {
         return new Response(
@@ -111,6 +112,7 @@ Deno.serve(async (req: Request) => {
         email: authEmail,
         first_name: firstName,
         last_name: lastName,
+        specialty,
         created_by: caller.id,
       });
 

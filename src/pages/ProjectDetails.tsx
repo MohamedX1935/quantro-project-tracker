@@ -11,6 +11,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useProjects } from "@/contexts/ProjectContext";
 import { supabase } from "@/integrations/supabase/client";
 import ProjectTaskActions from "@/components/ProjectTaskActions";
+import { EmployeeSpecialtyPicker } from "@/components/EmployeeSpecialtyPicker";
 
 const ProjectDetails = () => {
   const { projectId } = useParams();
@@ -498,69 +499,76 @@ const ProjectDetails = () => {
             </div>
           </TabsContent>
 
-          <TabsContent value="team" className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 className="font-display text-lg font-semibold text-[#181715]">Équipe assignée</h3>
-              {availableEmployees.length > 0 && (
-                <div className="flex gap-2">
-                  <select
-                    onChange={(e) => {
-                      const employee = availableEmployees.find(emp => emp.id === e.target.value);
-                      if (employee) handleAssignEmployee(employee);
-                      e.target.value = '';
-                    }}
-                    className="h-9 rounded-[5px] border border-[#D6D1C7] bg-white px-3 text-sm text-[#181715]"
-                    defaultValue=""
-                  >
-                    <option value="">+ Assigner un collaborateur</option>
-                    {availableEmployees.map(employee => (
-                      <option key={employee.id} value={employee.id}>
+          <TabsContent value="team" className="space-y-6">
+            <div>
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="font-display text-lg font-semibold text-[#181715]">
+                  Équipe assignée ({assignedEmployees.length})
+                </h3>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {assignedEmployees.map((employee) => (
+                  <div key={employee.id} className="flex items-center justify-between rounded-[6px] border border-[#DDD8CE] bg-white p-3.5">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-9 w-9 items-center justify-center rounded-[5px] bg-[#181715] font-mono text-xs font-semibold text-[#F6F4EF]">
                         {employee.firstName && employee.lastName
-                          ? `${employee.firstName} ${employee.lastName}`
-                          : employee.username}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+                          ? `${employee.firstName[0]}${employee.lastName[0]}`
+                          : employee.username.slice(0, 2).toUpperCase()}
+                      </div>
+                      <div>
+                        <div className="text-sm font-medium text-[#181715]">
+                          {employee.firstName && employee.lastName
+                            ? `${employee.firstName} ${employee.lastName}`
+                            : employee.username}
+                        </div>
+                        <div className="font-mono text-[11px] text-[#C84B31]">
+                          {employee.specialty || 'Collaborateur'}
+                        </div>
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleRemoveEmployee(employee.id)}
+                      className="rounded-[5px] border-[#E8B4A8] text-[#B43622] hover:bg-[#FCECE9]"
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ))}
+
+                {assignedEmployees.length === 0 && (
+                  <div className="col-span-2 rounded-[6px] border border-dashed border-[#D6D1C7] bg-white py-8 text-center text-sm text-[#6E6963]">
+                    Aucun employé assigné à ce projet. Sélectionnez des collaborateurs ci-dessous.
+                  </div>
+                )}
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {assignedEmployees.map((employee) => (
-                <div key={employee.id} className="flex items-center justify-between rounded-[6px] border border-[#DDD8CE] bg-white p-3.5">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-[5px] bg-[#181715] font-mono text-xs font-semibold text-[#F6F4EF]">
-                      {employee.firstName && employee.lastName
-                        ? `${employee.firstName[0]}${employee.lastName[0]}`
-                        : employee.username.slice(0, 2).toUpperCase()}
-                    </div>
-                    <div>
-                      <div className="text-sm font-medium text-[#181715]">
-                        {employee.firstName && employee.lastName
-                          ? `${employee.firstName} ${employee.lastName}`
-                          : employee.username}
-                      </div>
-                      <div className="font-mono text-[11px] uppercase tracking-wider text-[#8E8982]">
-                        Collaborateur
-                      </div>
-                    </div>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleRemoveEmployee(employee.id)}
-                    className="rounded-[5px] border-[#E8B4A8] text-[#B43622] hover:bg-[#FCECE9]"
-                  >
-                    <X className="h-4 w-4" />
-                  </Button>
-                </div>
-              ))}
-
-              {assignedEmployees.length === 0 && (
-                <div className="col-span-2 rounded-[6px] border border-dashed border-[#D6D1C7] bg-white py-10 text-center text-sm text-[#6E6963]">
-                  Aucun employé assigné à ce projet.
-                </div>
-              )}
+            {/* Sélecteur par spécialité + disponibilité au survol */}
+            <div className="rounded-[6px] border border-[#DDD8CE] bg-white p-5">
+              <div className="mb-4 border-b border-[#EFECE6] pb-3">
+                <h4 className="font-display text-base font-semibold text-[#181715]">
+                  Ajouter ou retirer des membres par spécialité
+                </h4>
+                <p className="mt-0.5 text-xs text-[#6E6963]">
+                  Survolez un collaborateur pour consulter ses projets en cours, ses tâches actives et sa disponibilité.
+                </p>
+              </div>
+              <EmployeeSpecialtyPicker
+                employees={users.filter((u) => u.role === 'employee')}
+                selectedIds={assignedEmployees.map((e) => e.id)}
+                excludeProjectId={projectId}
+                onToggleEmployee={(employee) => {
+                  const alreadyAssigned = assignedEmployees.some((e) => e.id === employee.id);
+                  if (alreadyAssigned) {
+                    handleRemoveEmployee(employee.id);
+                  } else {
+                    handleAssignEmployee(employee);
+                  }
+                }}
+              />
             </div>
           </TabsContent>
 

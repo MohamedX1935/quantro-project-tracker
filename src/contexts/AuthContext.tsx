@@ -9,6 +9,7 @@ export interface User {
   email?: string;
   firstName?: string;
   lastName?: string;
+  specialty?: string;
   createdAt: string;
 }
 
@@ -24,6 +25,7 @@ interface AuthContextType {
     email?: string;
     firstName?: string;
     lastName?: string;
+    specialty?: string;
   }) => Promise<boolean>;
   deleteUser: (userId: string) => Promise<boolean>;
   isAuthenticated: boolean;

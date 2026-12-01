@@ -22,7 +22,8 @@ const UserManagement = () => {
     role: 'employee' as 'admin' | 'employee',
     email: '',
     firstName: '',
-    lastName: ''
+    lastName: '',
+    specialty: ''
   });
   const [error, setError] = useState('');
   const [importError, setImportError] = useState('');
@@ -54,7 +55,8 @@ const UserManagement = () => {
         role: 'employee',
         email: '',
         firstName: '',
-        lastName: ''
+        lastName: '',
+        specialty: ''
       });
       setIsCreateDialogOpen(false);
     } else {
@@ -180,7 +182,8 @@ const UserManagement = () => {
           role: userData.role as 'admin' | 'employee',
           email: userData.email || '',
           firstName: userData.firstName || '',
-          lastName: userData.lastName || ''
+          lastName: userData.lastName || '',
+          specialty: userData.specialty || ''
         });
 
         if (success) {
@@ -373,6 +376,25 @@ const UserManagement = () => {
                   </SelectContent>
                 </Select>
               </div>
+
+              {newUser.role === 'employee' && (
+                <div className="space-y-2">
+                  <Label htmlFor="specialty">Spécialité</Label>
+                  <Input
+                    id="specialty"
+                    list="quantro-specialties"
+                    value={newUser.specialty}
+                    onChange={(e) => setNewUser(prev => ({ ...prev, specialty: e.target.value }))}
+                    placeholder="Ex. Réseau & Infrastructure, Énergie & Audit..."
+                  />
+                  <datalist id="quantro-specialties">
+                    <option value="Réseau & Infrastructure" />
+                    <option value="Énergie & Audit" />
+                    <option value="Développement & Produit" />
+                    <option value="Maintenance & Logistique" />
+                  </datalist>
+                </div>
+              )}
 
               {error && (
                 <Alert variant="destructive">

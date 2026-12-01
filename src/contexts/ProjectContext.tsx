@@ -21,6 +21,7 @@ interface ProjectContextType {
     deadline: string;
     priority?: string;
     location?: string;
+    employeeIds?: string[];
   }) => Promise<boolean>;
   deleteProject: (projectId: string) => Promise<boolean>;
   refreshProjects: () => Promise<void>;
@@ -68,6 +69,7 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
     deadline: string;
     priority?: string;
     location?: string;
+    employeeIds?: string[];
   }): Promise<boolean> => {
     if (!user) return false;
 
@@ -81,16 +83,30 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
         created_by: user.id,
       };
 
-      const { error: insertError } = await supabase
+      const { data: created, error: insertError } = await supabase
         .from('projects')
         .insert([newProject])
         .select()
         .single();
 
-      if (insertError) {
+      if (insertError || !created) {
         console.error('Error creating project:', insertError);
-        setError('Erreur lors de la création du projet: ' + insertError.message);
+        setError('Erreur lors de la création du projet: ' + (insertError?.message ?? ''));
         return false;
+      }
+
+      if (projectData.employeeIds && projectData.employeeIds.length > 0) {
+        const assignments = projectData.employeeIds.map((employeeId) => ({
+          project_id: created.id,
+          employee_id: employeeId,
+        }));
+        const { error: assignError } = await supabase
+          .from('project_assignments')
+          .insert(assignments);
+
+        if (assignError) {
+          console.error('Error assigning employees to new project:', assignError);
+        }
       }
 
       await refreshProjects();

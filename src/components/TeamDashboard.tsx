@@ -215,6 +215,12 @@ const TeamDashboard = () => {
 
                         <p className="font-mono text-xs text-[#6E6963]">@{employee.username}</p>
 
+                        {employee.specialty && (
+                          <Badge className="mt-1.5 rounded-[4px] border border-[#DDD8CE] bg-white px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#C84B31] hover:bg-white">
+                            {employee.specialty}
+                          </Badge>
+                        )}
+
                         {employee.email && (
                           <div className="mt-1.5 mb-3 flex items-center text-xs text-[#6E6963]">
                             <Mail className="mr-1.5 h-3 w-3 shrink-0 text-[#8E8982]" />
@@ -267,6 +273,11 @@ const TeamDashboard = () => {
                         </div>
                         <div className="flex flex-wrap items-center gap-3 text-xs text-[#6E6963]">
                           <span className="font-mono">@{employee.username}</span>
+                          {employee.specialty && (
+                            <span className="rounded-[4px] border border-[#DDD8CE] bg-[#F6F4EF] px-1.5 py-0.5 font-mono text-[10.5px] text-[#C84B31]">
+                              {employee.specialty}
+                            </span>
+                          )}
                           {employee.email && (
                             <span className="flex items-center gap-1">
                               <Mail className="h-3 w-3 text-[#8E8982]" />

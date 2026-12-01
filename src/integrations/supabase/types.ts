@@ -23,6 +23,7 @@ export type Database = {
           id: string
           last_name: string | null
           role: string
+          specialty: string | null
           username: string
         }
         ComputedFields: never
@@ -34,6 +35,7 @@ export type Database = {
           id: string
           last_name?: string | null
           role: string
+          specialty?: string | null
           username: string
         }
         Update: {
@@ -44,6 +46,7 @@ export type Database = {
           id?: string
           last_name?: string | null
           role?: string
+          specialty?: string | null
           username?: string
         }
         Relationships: [

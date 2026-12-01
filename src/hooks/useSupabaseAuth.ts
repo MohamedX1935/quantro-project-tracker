@@ -16,6 +16,7 @@ const mapAppUser = (row: {
   email: string | null;
   first_name: string | null;
   last_name: string | null;
+  specialty?: string | null;
   created_at: string;
 }): User => ({
   id: row.id,
@@ -24,6 +25,7 @@ const mapAppUser = (row: {
   email: row.email ?? undefined,
   firstName: row.first_name ?? undefined,
   lastName: row.last_name ?? undefined,
+  specialty: row.specialty ?? undefined,
   createdAt: row.created_at,
 });
 
@@ -36,7 +38,7 @@ export const useSupabaseAuth = () => {
   const fetchUsers = useCallback(async () => {
     const { data, error } = await supabase
       .from('app_users')
-      .select('id, username, role, email, first_name, last_name, created_at')
+      .select('id, username, role, email, first_name, last_name, specialty, created_at')
       .order('created_at', { ascending: true });
 
     if (error) {
@@ -67,7 +69,7 @@ export const useSupabaseAuth = () => {
       try {
         const { data, error } = await supabase
           .from('app_users')
-          .select('id, username, role, email, first_name, last_name, created_at')
+          .select('id, username, role, email, first_name, last_name, specialty, created_at')
           .eq('id', userId)
           .single();
 
@@ -152,6 +154,7 @@ export const useSupabaseAuth = () => {
     email?: string;
     firstName?: string;
     lastName?: string;
+    specialty?: string;
   }): Promise<boolean> => {
     try {
       const { data, error } = await supabase.functions.invoke('admin-users', {
@@ -163,6 +166,7 @@ export const useSupabaseAuth = () => {
           email: userData.email?.trim() || undefined,
           firstName: userData.firstName?.trim() || undefined,
           lastName: userData.lastName?.trim() || undefined,
+          specialty: userData.specialty?.trim() || undefined,
         },
       });
 
