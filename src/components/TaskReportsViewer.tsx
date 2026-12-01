@@ -63,11 +63,15 @@ const TaskReportsViewer = () => {
 
   const handleViewImage = async (filePath: string) => {
     try {
-      const { data } = await supabase.storage
+      const { data, error } = await supabase.storage
         .from('task-reports')
-        .getPublicUrl(filePath);
+        .createSignedUrl(filePath, 3600);
+
+      if (error || !data?.signedUrl) {
+        throw error ?? new Error('URL signée indisponible');
+      }
       
-      setSelectedImage(data.publicUrl);
+      setSelectedImage(data.signedUrl);
       setIsImageDialogOpen(true);
     } catch (error) {
       console.error('Erreur visualisation image:', error);

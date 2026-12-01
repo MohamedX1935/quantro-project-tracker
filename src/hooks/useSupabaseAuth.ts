@@ -1,89 +1,132 @@
-
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import { User } from '@/contexts/AuthContext';
+import type { User } from '@/contexts/AuthContext';
+
+const INTERNAL_EMAIL_DOMAIN = 'quantro.local';
+
+export const normalizeLoginEmail = (identifier: string): string => {
+  const trimmed = identifier.trim().toLowerCase();
+  return trimmed.includes('@') ? trimmed : `${trimmed}@${INTERNAL_EMAIL_DOMAIN}`;
+};
+
+const mapAppUser = (row: {
+  id: string;
+  username: string;
+  role: string;
+  email: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  created_at: string;
+}): User => ({
+  id: row.id,
+  username: row.username,
+  role: row.role as 'root' | 'admin' | 'employee',
+  email: row.email ?? undefined,
+  firstName: row.first_name ?? undefined,
+  lastName: row.last_name ?? undefined,
+  createdAt: row.created_at,
+});
 
 export const useSupabaseAuth = () => {
+  const [user, setUser] = useState<User | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  const fetchUsers = async () => {
-    console.log('Fetching users from Supabase...');
-    try {
-      const { data, error } = await supabase
-        .from('app_users')
-        .select('*')
-        .order('created_at', { ascending: true });
+  const fetchUsers = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('app_users')
+      .select('id, username, role, email, first_name, last_name, created_at')
+      .order('created_at', { ascending: true });
 
-      if (error) {
-        console.error('Error fetching users:', error);
+    if (error) {
+      console.error('Error fetching users:', error);
+      return;
+    }
+
+    setUsers((data ?? []).map(mapAppUser));
+  }, []);
+
+  const loadSessionProfile = useCallback(
+    async (userId: string | null) => {
+      if (!userId) {
+        setUser(null);
+        setUsers([]);
+        setIsLoading(false);
         return;
       }
 
-      console.log('Users fetched from Supabase:', data);
-      const mappedUsers: User[] = data.map(user => ({
-        id: user.id,
-        username: user.username,
-        role: user.role as 'root' | 'admin' | 'employee',
-        email: user.email,
-        firstName: user.first_name,
-        lastName: user.last_name,
-        createdAt: user.created_at
-      }));
+      try {
+        const { data, error } = await supabase
+          .from('app_users')
+          .select('id, username, role, email, first_name, last_name, created_at')
+          .eq('id', userId)
+          .single();
 
-      setUsers(mappedUsers);
-    } catch (error) {
-      console.error('Error fetching users:', error);
-    } finally {
-      setIsLoading(false);
+        if (error || !data) {
+          console.error('Profile not found for authenticated user:', error);
+          setUser(null);
+          setUsers([]);
+          return;
+        }
+
+        setUser(mapAppUser(data));
+        await fetchUsers();
+      } catch (err) {
+        console.error('Error loading session profile:', err);
+        setUser(null);
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [fetchUsers]
+  );
+
+  useEffect(() => {
+    let mounted = true;
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!mounted) return;
+      loadSessionProfile(session?.user?.id ?? null);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!mounted) return;
+      // Avoid calling Supabase synchronously inside onAuthStateChange callback
+      setTimeout(() => {
+        if (mounted) {
+          loadSessionProfile(session?.user?.id ?? null);
+        }
+      }, 0);
+    });
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, [loadSessionProfile]);
+
+  const loginUser = async (identifier: string, password: string): Promise<boolean> => {
+    const email = normalizeLoginEmail(identifier);
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+
+    if (error || !data.user) {
+      console.error('Login error:', error?.message);
+      return false;
     }
+
+    await loadSessionProfile(data.user.id);
+    return true;
   };
 
-  const loginUser = async (username: string, password: string): Promise<User | null> => {
-    console.log('Attempting login for:', username);
-    try {
-      const { data, error } = await supabase
-        .from('app_users')
-        .select('*')
-        .eq('username', username)
-        .single();
-
-      if (error || !data) {
-        console.log('User not found:', username);
-        return null;
-      }
-
-      // Vérifier le mot de passe - pour le root, on garde la logique existante
-      // Pour les autres utilisateurs, on compare directement avec le password_hash stocké
-      let validPassword = false;
-      
-      if (data.role === 'root') {
-        // Pour le root, on accepte les anciens mots de passe de test
-        validPassword = password === 'p@$$w0rd' || password === 'password';
-      } else {
-        // Pour les autres utilisateurs, on compare avec le password_hash stocké
-        validPassword = password === data.password_hash;
-      }
-      
-      if (!validPassword) {
-        console.log('Invalid password for:', username);
-        return null;
-      }
-
-      console.log('Login successful for:', username);
-      return {
-        id: data.id,
-        username: data.username,
-        role: data.role as 'root' | 'admin' | 'employee',
-        email: data.email,
-        firstName: data.first_name,
-        lastName: data.last_name,
-        createdAt: data.created_at
-      };
-    } catch (error) {
-      console.error('Login error:', error);
-      return null;
-    }
+  const logoutUser = async (): Promise<void> => {
+    await supabase.auth.signOut();
+    setUser(null);
+    setUsers([]);
   };
 
   const createUser = async (userData: {
@@ -94,67 +137,62 @@ export const useSupabaseAuth = () => {
     firstName?: string;
     lastName?: string;
   }): Promise<boolean> => {
-    console.log('Creating user:', userData.username);
     try {
-      const { error } = await supabase
-        .from('app_users')
-        .insert({
-          username: userData.username,
-          password_hash: userData.password, // On stocke le mot de passe tel quel pour l'instant
+      const { data, error } = await supabase.functions.invoke('admin-users', {
+        body: {
+          action: 'create',
+          username: userData.username.trim(),
+          password: userData.password,
           role: userData.role,
-          email: userData.email,
-          first_name: userData.firstName,
-          last_name: userData.lastName,
-          created_by: 'root'
-        });
+          email: userData.email?.trim() || undefined,
+          firstName: userData.firstName?.trim() || undefined,
+          lastName: userData.lastName?.trim() || undefined,
+        },
+      });
 
-      if (error) {
-        console.error('Error creating user:', error);
+      if (error || data?.error) {
+        console.error('Error creating user:', error ?? data?.error);
         return false;
       }
 
-      console.log('User created successfully:', userData.username);
-      await fetchUsers(); // Recharger la liste
+      await fetchUsers();
       return true;
-    } catch (error) {
-      console.error('Error creating user:', error);
+    } catch (err) {
+      console.error('Error creating user:', err);
       return false;
     }
   };
 
   const deleteUser = async (userId: string): Promise<boolean> => {
-    console.log('Deleting user:', userId);
     try {
-      const { error } = await supabase
-        .from('app_users')
-        .delete()
-        .eq('id', userId)
-        .neq('role', 'root'); // Empêcher la suppression du root
+      const { data, error } = await supabase.functions.invoke('admin-users', {
+        body: {
+          action: 'delete',
+          userId,
+        },
+      });
 
-      if (error) {
-        console.error('Error deleting user:', error);
+      if (error || data?.error) {
+        console.error('Error deleting user:', error ?? data?.error);
         return false;
       }
 
-      console.log('User deleted successfully:', userId);
-      await fetchUsers(); // Recharger la liste
+      await fetchUsers();
       return true;
-    } catch (error) {
-      console.error('Error deleting user:', error);
+    } catch (err) {
+      console.error('Error deleting user:', err);
       return false;
     }
   };
 
-  useEffect(() => {
-    fetchUsers();
-  }, []);
-
   return {
+    user,
     users,
     isLoading,
     loginUser,
+    logoutUser,
     createUser,
     deleteUser,
-    refreshUsers: fetchUsers
+    refreshUsers: fetchUsers,
   };
 };

@@ -1,6 +1,6 @@
-
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
 
 export interface Project {
   id: string;
@@ -8,9 +8,9 @@ export interface Project {
   description: string;
   deadline: string;
   priority: string;
-  location: string;
+  location: string | null;
   created_at: string;
-  created_by: string;
+  created_by: string | null;
 }
 
 interface ProjectContextType {
@@ -31,38 +31,36 @@ interface ProjectContextType {
 const ProjectContext = createContext<ProjectContextType | undefined>(undefined);
 
 export const ProjectProvider = ({ children }: { children: ReactNode }) => {
+  const { user } = useAuth();
   const [projects, setProjects] = useState<Project[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const refreshProjects = async () => {
-    console.log('ProjectProvider: refreshProjects called');
+  const refreshProjects = useCallback(async () => {
     setIsLoading(true);
     setError(null);
-    
+
     try {
-      console.log('Fetching projects from Supabase...');
-      const { data, error } = await supabase
+      const { data, error: fetchError } = await supabase
         .from('projects')
         .select('*')
         .order('created_at', { ascending: false });
 
-      if (error) {
-        console.error('Error fetching projects:', error);
-        setError('Erreur lors du chargement des projets: ' + error.message);
+      if (fetchError) {
+        console.error('Error fetching projects:', fetchError);
+        setError('Erreur lors du chargement des projets: ' + fetchError.message);
         return;
       }
 
-      console.log('Projects fetched successfully:', data);
       setProjects(data || []);
-    } catch (error) {
-      console.error('Error refreshing projects:', error);
+    } catch (err) {
+      console.error('Error refreshing projects:', err);
       setError('Erreur de connexion à la base de données.');
       setProjects([]);
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
   const createProject = async (projectData: {
     name: string;
@@ -71,88 +69,78 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
     priority?: string;
     location?: string;
   }): Promise<boolean> => {
-    console.log('ProjectProvider: createProject called with:', projectData);
-    
-    try {
-      // Pour l'instant, on utilise un ID mock puisque nous n'avons pas encore d'authentification
-      const mockUserId = 'admin-' + Date.now();
+    if (!user) return false;
 
+    try {
       const newProject = {
         name: projectData.name,
         description: projectData.description,
         deadline: projectData.deadline,
         priority: projectData.priority || 'moyenne',
         location: projectData.location || '',
-        created_by: mockUserId,
+        created_by: user.id,
       };
 
-      console.log('Inserting project:', newProject);
-
-      const { data, error } = await supabase
+      const { error: insertError } = await supabase
         .from('projects')
         .insert([newProject])
         .select()
         .single();
 
-      if (error) {
-        console.error('Error creating project:', error);
-        setError('Erreur lors de la création du projet: ' + error.message);
+      if (insertError) {
+        console.error('Error creating project:', insertError);
+        setError('Erreur lors de la création du projet: ' + insertError.message);
         return false;
       }
 
-      console.log('Project created successfully:', data);
-      
-      // Rafraîchir immédiatement la liste des projets
       await refreshProjects();
       return true;
-    } catch (error) {
-      console.error('Error creating project:', error);
+    } catch (err) {
+      console.error('Error creating project:', err);
       setError('Erreur lors de la création du projet.');
       return false;
     }
   };
 
   const deleteProject = async (projectId: string): Promise<boolean> => {
-    console.log('ProjectProvider: deleteProject called with:', projectId);
-    
     try {
-      const { error } = await supabase
+      const { error: deleteError } = await supabase
         .from('projects')
         .delete()
         .eq('id', projectId);
 
-      if (error) {
-        console.error('Error deleting project:', error);
-        setError('Erreur lors de la suppression du projet: ' + error.message);
+      if (deleteError) {
+        console.error('Error deleting project:', deleteError);
+        setError('Erreur lors de la suppression du projet: ' + deleteError.message);
         return false;
       }
 
-      console.log('Project deleted successfully');
-      
-      // Rafraîchir immédiatement la liste des projets
       await refreshProjects();
       return true;
-    } catch (error) {
-      console.error('Error deleting project:', error);
+    } catch (err) {
+      console.error('Error deleting project:', err);
       setError('Erreur lors de la suppression du projet.');
       return false;
     }
   };
 
   useEffect(() => {
-    console.log('ProjectProvider: useEffect called - loading projects');
-    refreshProjects();
-  }, []);
+    if (user) {
+      refreshProjects();
+    }
+  }, [user, refreshProjects]);
 
   return (
-    <ProjectContext.Provider value={{
-      projects,
-      createProject,
-      deleteProject,
-      refreshProjects,
-      isLoading,
-      error
-    }}>
+    <ProjectContext.Provider
+      value={{
+        projects,
+        createProject,
+        deleteProject,
+        refreshProjects,
+        isLoading,
+        error,
+      }}
+    >
       {children}
     </ProjectContext.Provider>
   );

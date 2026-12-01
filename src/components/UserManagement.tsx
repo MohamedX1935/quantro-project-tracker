@@ -29,7 +29,7 @@ const UserManagement = () => {
   const [isImporting, setIsImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleCreateUser = () => {
+  const handleCreateUser = async () => {
     setError('');
     
     if (!newUser.username || !newUser.password) {
@@ -37,7 +37,12 @@ const UserManagement = () => {
       return;
     }
 
-    const success = createUser(newUser);
+    if (newUser.password.length < 6) {
+      setError('Le mot de passe doit contenir au moins 6 caractères');
+      return;
+    }
+
+    const success = await createUser(newUser);
     if (success) {
       toast({
         title: "Utilisateur créé",
@@ -53,16 +58,22 @@ const UserManagement = () => {
       });
       setIsCreateDialogOpen(false);
     } else {
-      setError('Cet identifiant existe déjà');
+      setError('Impossible de créer cet utilisateur (identifiant ou email déjà utilisé)');
     }
   };
 
-  const handleDeleteUser = (userId: string, username: string) => {
-    const success = deleteUser(userId);
+  const handleDeleteUser = async (userId: string, username: string) => {
+    const success = await deleteUser(userId);
     if (success) {
       toast({
         title: "Utilisateur supprimé",
         description: `L'utilisateur ${username} a été supprimé.`,
+      });
+    } else {
+      toast({
+        title: "Erreur",
+        description: `Impossible de supprimer l'utilisateur ${username}.`,
+        variant: "destructive",
       });
     }
   };
@@ -163,7 +174,7 @@ const UserManagement = () => {
           continue;
         }
 
-        const success = createUser({
+        const success = await createUser({
           username: userData.username,
           password: userData.password,
           role: userData.role as 'admin' | 'employee',

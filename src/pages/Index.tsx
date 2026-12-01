@@ -56,7 +56,7 @@ const Index = () => {
               <div className="flex items-center">
                 <div className="flex-shrink-0">
                   <h1 className="text-2xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
-                    TaskFlow
+                    Quantro
                   </h1>
                 </div>
               </div>
