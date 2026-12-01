@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Calendar, MapPin, Users, User, Plus, X, ArrowLeft, Check, Loader2 } from "lucide-react";
+import { Calendar, MapPin, Users, User, Plus, X, ArrowLeft, Check, Loader2, Pencil } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProjects } from "@/contexts/ProjectContext";
@@ -20,6 +20,14 @@ const ProjectDetails = () => {
   const [assignedEmployees, setAssignedEmployees] = useState<any[]>([]);
   const [projectTasks, setProjectTasks] = useState<any[]>([]);
   const [showCreateTask, setShowCreateTask] = useState(false);
+  const [showEditProject, setShowEditProject] = useState(false);
+  const [editForm, setEditForm] = useState({
+    name: "",
+    description: "",
+    deadline: "",
+    priority: "moyenne",
+    location: "",
+  });
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const tabFromUrl = searchParams.get('tab');
@@ -43,7 +51,7 @@ const ProjectDetails = () => {
   };
   const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null);
   const { users, user } = useAuth();
-  const { projects, isLoading: projectsLoading } = useProjects();
+  const { projects, updateProject, isLoading: projectsLoading } = useProjects();
 
   // Vérifier s'il y a un taskId dans l'URL
   const taskIdFromUrl = searchParams.get('taskId');
@@ -211,8 +219,85 @@ const ProjectDetails = () => {
     }
   };
 
+  const handleOpenEditProject = () => {
+    if (!project) return;
+    setEditForm({
+      name: project.name,
+      description: project.description,
+      deadline: project.deadline,
+      priority: project.priority,
+      location: project.location || "",
+    });
+    setShowEditProject(true);
+  };
+
+  const handleSaveProjectInfo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!projectId || !project) return;
+
+    if (!editForm.name.trim() || !editForm.description.trim() || !editForm.deadline) {
+      toast({
+        title: "Champs obligatoires",
+        description: "Le nom, la description et l'échéance sont obligatoires.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    // Vérifier qu'aucune tâche existante n'a une échéance postérieure à la nouvelle échéance du projet
+    const latestTaskDeadline = projectTasks
+      .map((t) => t.deadline)
+      .filter(Boolean)
+      .sort()
+      .pop();
+
+    if (latestTaskDeadline && editForm.deadline < latestTaskDeadline) {
+      toast({
+        title: "Échéance incompatible",
+        description: `Une tâche de ce projet a une échéance au ${new Date(latestTaskDeadline).toLocaleDateString('fr-FR')}. L'échéance du projet ne peut pas être antérieure.`,
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsSaving(true);
+    const success = await updateProject(projectId, {
+      name: editForm.name.trim(),
+      description: editForm.description.trim(),
+      deadline: editForm.deadline,
+      priority: editForm.priority,
+      location: editForm.location.trim(),
+    });
+    setIsSaving(false);
+
+    if (success) {
+      setShowEditProject(false);
+      toast({
+        title: "Projet mis à jour",
+        description: "Les informations clés du projet ont été enregistrées.",
+      });
+    } else {
+      toast({
+        title: "Erreur",
+        description: "Impossible de mettre à jour le projet.",
+        variant: "destructive",
+      });
+    }
+  };
+
   const handleCreateTask = async (taskData: any) => {
     if (!projectId) return;
+
+    const rawDeadline = taskData.deadline ? String(taskData.deadline).trim() : null;
+    if (rawDeadline && project?.deadline && rawDeadline > project.deadline) {
+      toast({
+        title: "Échéance invalide",
+        description: `L'échéance de la tâche ne peut pas dépasser celle du projet (${new Date(project.deadline).toLocaleDateString('fr-FR')}).`,
+        variant: "destructive",
+      });
+      return;
+    }
+
     setIsSaving(true);
 
     try {
@@ -226,7 +311,7 @@ const ProjectDetails = () => {
           assigned_by: user?.id || null,
           status: "En cours",
           priority: taskData.priority || "moyenne",
-          deadline: taskData.deadline || null,
+          deadline: rawDeadline,
         })
         .select()
         .single();
@@ -443,10 +528,19 @@ const ProjectDetails = () => {
               </Card>
 
               <Card className="rounded-[6px] border border-[#DDD8CE] bg-white shadow-none">
-                <CardHeader className="border-b border-[#EFECE6] pb-3">
+                <CardHeader className="flex flex-row items-center justify-between border-b border-[#EFECE6] pb-3">
                   <CardTitle className="font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-[#6E6963]">
                     Informations clés
                   </CardTitle>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleOpenEditProject}
+                    className="h-7 rounded-[4px] border-[#D6D1C7] bg-white px-2.5 text-xs font-medium text-[#181715] hover:bg-[#EFECE6]"
+                  >
+                    <Pencil className="mr-1.5 h-3 w-3 text-[#C84B31]" />
+                    Modifier
+                  </Button>
                 </CardHeader>
                 <CardContent className="space-y-3 pt-4 text-sm text-[#44403B]">
                   <div className="flex items-center justify-between">
@@ -685,8 +779,18 @@ const ProjectDetails = () => {
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">Échéance</label>
-                    <input name="deadline" type="date" className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]" />
+                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                      Échéance
+                    </label>
+                    <input
+                      name="deadline"
+                      type="date"
+                      max={project.deadline}
+                      className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                    />
+                    <p className="mt-1 font-mono text-[11px] text-[#6E6963]">
+                      Max : {new Date(project.deadline).toLocaleDateString('fr-FR')} (échéance du projet)
+                    </p>
                   </div>
                 </div>
                 <div className="mt-6 flex justify-end gap-2">
@@ -695,6 +799,107 @@ const ProjectDetails = () => {
                   </Button>
                   <Button type="submit" className="rounded-[5px] bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]">
                     Créer la tâche
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {showEditProject && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#161513]/60 p-4">
+            <div className="w-full max-w-lg rounded-[6px] border border-[#DDD8CE] bg-white p-6">
+              <div className="mb-4 flex items-center justify-between border-b border-[#EFECE6] pb-3">
+                <h3 className="font-display text-lg font-semibold text-[#181715]">
+                  Modifier les informations du projet
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowEditProject(false)}
+                  className="rounded p-1 text-[#8E8982] hover:bg-[#EFECE6] hover:text-[#181715]"
+                  aria-label="Fermer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <form onSubmit={handleSaveProjectInfo} className="space-y-4">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                    Nom du projet *
+                  </label>
+                  <input
+                    value={editForm.name}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, name: e.target.value }))}
+                    required
+                    className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                    Description *
+                  </label>
+                  <textarea
+                    value={editForm.description}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, description: e.target.value }))}
+                    required
+                    rows={3}
+                    className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                  />
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                      Échéance *
+                    </label>
+                    <input
+                      type="date"
+                      value={editForm.deadline}
+                      onChange={(e) => setEditForm((prev) => ({ ...prev, deadline: e.target.value }))}
+                      required
+                      className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                      Priorité
+                    </label>
+                    <select
+                      value={editForm.priority}
+                      onChange={(e) => setEditForm((prev) => ({ ...prev, priority: e.target.value }))}
+                      className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                    >
+                      <option value="basse">Basse</option>
+                      <option value="moyenne">Moyenne</option>
+                      <option value="haute">Haute</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                    Site / Localisation
+                  </label>
+                  <input
+                    value={editForm.location}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, location: e.target.value }))}
+                    placeholder="Ex. Casablanca — Technopark"
+                    className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 border-t border-[#EFECE6] pt-4">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setShowEditProject(false)}
+                    className="rounded-[5px] border-[#D6D1C7]"
+                  >
+                    Annuler
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={isSaving}
+                    className="rounded-[5px] bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]"
+                  >
+                    {isSaving ? "Mise à jour..." : "Enregistrer les modifications"}
                   </Button>
                 </div>
               </form>

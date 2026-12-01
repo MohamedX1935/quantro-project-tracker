@@ -23,6 +23,16 @@ interface ProjectContextType {
     location?: string;
     employeeIds?: string[];
   }) => Promise<boolean>;
+  updateProject: (
+    projectId: string,
+    updates: {
+      name?: string;
+      description?: string;
+      deadline?: string;
+      priority?: string;
+      location?: string;
+    }
+  ) => Promise<boolean>;
   deleteProject: (projectId: string) => Promise<boolean>;
   refreshProjects: () => Promise<void>;
   isLoading: boolean;
@@ -118,6 +128,39 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
     }
   };
 
+  const updateProject = async (
+    projectId: string,
+    updates: {
+      name?: string;
+      description?: string;
+      deadline?: string;
+      priority?: string;
+      location?: string;
+    }
+  ): Promise<boolean> => {
+    try {
+      const { data, error: updateError } = await supabase
+        .from('projects')
+        .update(updates)
+        .eq('id', projectId)
+        .select()
+        .single();
+
+      if (updateError || !data) {
+        console.error('Error updating project:', updateError);
+        setError('Erreur lors de la mise à jour du projet: ' + (updateError?.message ?? ''));
+        return false;
+      }
+
+      setProjects((prev) => prev.map((p) => (p.id === projectId ? data : p)));
+      return true;
+    } catch (err) {
+      console.error('Error updating project:', err);
+      setError('Erreur lors de la mise à jour du projet.');
+      return false;
+    }
+  };
+
   const deleteProject = async (projectId: string): Promise<boolean> => {
     try {
       const { error: deleteError } = await supabase
@@ -153,6 +196,7 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
       value={{
         projects,
         createProject,
+        updateProject,
         deleteProject,
         refreshProjects,
         isLoading,
