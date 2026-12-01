@@ -20,6 +20,15 @@ const ProjectDetails = () => {
   const [assignedEmployees, setAssignedEmployees] = useState<any[]>([]);
   const [projectTasks, setProjectTasks] = useState<any[]>([]);
   const [showCreateTask, setShowCreateTask] = useState(false);
+  const [editingTask, setEditingTask] = useState<any | null>(null);
+  const [taskEditForm, setTaskEditForm] = useState({
+    title: "",
+    description: "",
+    assigneeId: "",
+    status: "En cours",
+    priority: "moyenne",
+    deadline: "",
+  });
   const [showEditProject, setShowEditProject] = useState(false);
   const [editForm, setEditForm] = useState({
     name: "",
@@ -336,6 +345,87 @@ const ProjectDetails = () => {
       toast({
         title: "Erreur",
         description: "Impossible de créer la tâche.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleOpenEditTask = (task: any) => {
+    setEditingTask(task);
+    setTaskEditForm({
+      title: task.title || "",
+      description: task.description || "",
+      assigneeId: task.assignee_id || "",
+      status: task.status || "En cours",
+      priority: task.priority || "moyenne",
+      deadline: task.deadline || "",
+    });
+  };
+
+  const handleUpdateTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTask) return;
+
+    const trimmedTitle = taskEditForm.title.trim();
+    if (!trimmedTitle) {
+      toast({
+        title: "Champ obligatoire",
+        description: "Le titre de la tâche est obligatoire.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const rawDeadline = taskEditForm.deadline ? taskEditForm.deadline.trim() : null;
+    if (rawDeadline && project?.deadline && rawDeadline > project.deadline) {
+      toast({
+        title: "Échéance invalide",
+        description: `L'échéance de la tâche ne peut pas dépasser celle du projet (${new Date(project.deadline).toLocaleDateString('fr-FR')}).`,
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const assigneeId = taskEditForm.assigneeId || null;
+      const { data: updated, error } = await supabase
+        .from('project_tasks')
+        .update({
+          title: trimmedTitle,
+          description: taskEditForm.description.trim() || null,
+          assignee_id: assigneeId,
+          status: taskEditForm.status,
+          priority: taskEditForm.priority,
+          deadline: rawDeadline,
+        })
+        .eq('id', editingTask.id)
+        .select()
+        .single();
+
+      if (error || !updated) throw error ?? new Error('Mise à jour échouée');
+
+      const updatedAssignee = assigneeId ? users.find((u) => u.id === assigneeId) || null : null;
+      setProjectTasks((prev) =>
+        prev.map((t) =>
+          t.id === editingTask.id
+            ? { ...t, ...updated, assignee: updatedAssignee }
+            : t
+        )
+      );
+
+      setEditingTask(null);
+      toast({
+        title: "Tâche mise à jour",
+        description: `La tâche « ${updated.title} » a été enregistrée.`,
+      });
+    } catch (error: any) {
+      console.error('Error updating task:', error);
+      toast({
+        title: "Erreur",
+        description: error?.message || "Impossible de mettre à jour la tâche.",
         variant: "destructive",
       });
     } finally {
@@ -710,11 +800,23 @@ const ProjectDetails = () => {
                         </div>
                       </div>
 
-                      <ProjectTaskActions
-                        task={task}
-                        onTaskDeleted={handleTaskDeleted}
-                        onTaskClosed={handleTaskClosed}
-                      />
+                      <div className="flex shrink-0 items-center gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleOpenEditTask(task)}
+                          className="h-8 rounded-[5px] border-[#D6D1C7] bg-white px-2.5 text-xs font-medium text-[#181715] hover:bg-[#EFECE6]"
+                          title="Modifier la tâche"
+                        >
+                          <Pencil className="mr-1.5 h-3.5 w-3.5 text-[#C84B31]" />
+                          Modifier
+                        </Button>
+                        <ProjectTaskActions
+                          task={task}
+                          onTaskDeleted={handleTaskDeleted}
+                          onTaskClosed={handleTaskClosed}
+                        />
+                      </div>
                     </div>
                   </CardContent>
                 </Card>
@@ -799,6 +901,132 @@ const ProjectDetails = () => {
                   </Button>
                   <Button type="submit" className="rounded-[5px] bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]">
                     Créer la tâche
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {editingTask && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#161513]/60 p-4">
+            <div className="w-full max-w-md rounded-[6px] border border-[#DDD8CE] bg-white p-6">
+              <div className="mb-4 flex items-center justify-between border-b border-[#EFECE6] pb-3">
+                <h3 className="font-display text-lg font-semibold text-[#181715]">
+                  Modifier la tâche
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setEditingTask(null)}
+                  className="rounded p-1 text-[#8E8982] hover:bg-[#EFECE6] hover:text-[#181715]"
+                  aria-label="Fermer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <form onSubmit={handleUpdateTask} className="space-y-4">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                    Titre *
+                  </label>
+                  <input
+                    value={taskEditForm.title}
+                    onChange={(e) => setTaskEditForm((prev) => ({ ...prev, title: e.target.value }))}
+                    required
+                    className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                    Description
+                  </label>
+                  <textarea
+                    value={taskEditForm.description}
+                    onChange={(e) => setTaskEditForm((prev) => ({ ...prev, description: e.target.value }))}
+                    rows={3}
+                    className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                    Assigné à
+                  </label>
+                  <select
+                    value={taskEditForm.assigneeId}
+                    onChange={(e) => setTaskEditForm((prev) => ({ ...prev, assigneeId: e.target.value }))}
+                    className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                  >
+                    <option value="">Non assigné</option>
+                    {assignedEmployees.map((employee) => (
+                      <option key={employee.id} value={employee.id}>
+                        {employee.firstName && employee.lastName
+                          ? `${employee.firstName} ${employee.lastName}`
+                          : employee.username}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                      Statut
+                    </label>
+                    <select
+                      value={taskEditForm.status}
+                      onChange={(e) => setTaskEditForm((prev) => ({ ...prev, status: e.target.value }))}
+                      className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                    >
+                      <option value="À faire">À faire</option>
+                      <option value="En cours">En cours</option>
+                      <option value="Terminé">Terminé</option>
+                      <option value="En retard">En retard</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                      Priorité
+                    </label>
+                    <select
+                      value={taskEditForm.priority}
+                      onChange={(e) => setTaskEditForm((prev) => ({ ...prev, priority: e.target.value }))}
+                      className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                    >
+                      <option value="basse">Basse</option>
+                      <option value="moyenne">Moyenne</option>
+                      <option value="haute">Haute</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                    Échéance
+                  </label>
+                  <input
+                    type="date"
+                    max={project.deadline}
+                    value={taskEditForm.deadline}
+                    onChange={(e) => setTaskEditForm((prev) => ({ ...prev, deadline: e.target.value }))}
+                    className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                  />
+                  <p className="mt-1 font-mono text-[11px] text-[#6E6963]">
+                    Max : {new Date(project.deadline).toLocaleDateString('fr-FR')} (échéance du projet)
+                  </p>
+                </div>
+                <div className="flex justify-end gap-2 border-t border-[#EFECE6] pt-4">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setEditingTask(null)}
+                    className="rounded-[5px] border-[#D6D1C7]"
+                  >
+                    Annuler
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={isSaving}
+                    className="rounded-[5px] bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]"
+                  >
+                    {isSaving ? "Mise à jour..." : "Enregistrer"}
                   </Button>
                 </div>
               </form>
