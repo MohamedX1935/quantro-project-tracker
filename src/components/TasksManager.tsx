@@ -116,7 +116,7 @@ const TasksManager = () => {
             placeholder="Rechercher des tâches..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-10 bg-white/80 backdrop-blur-sm border-slate-200"
+            className="h-10 rounded-[5px] border-[#D6D1C7] bg-white pl-10 text-sm text-[#181715]"
           />
         </div>
         
@@ -133,13 +133,13 @@ const TasksManager = () => {
           const taskReport = getTaskReport(task.id);
           
           return (
-            <Card key={task.id} className="bg-white/80 backdrop-blur-sm border-slate-200 shadow-sm hover:shadow-md transition-all duration-200 group">
+            <Card key={task.id} className="group rounded-[6px] border border-[#DDD8CE] bg-white shadow-none transition-colors hover:border-[#181715]">
               <CardContent className="p-6">
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex-1 min-w-0 mr-4">
                     <div className="flex items-center space-x-3 mb-2">
                       <div className={`w-3 h-3 rounded-full ${getPriorityColor(task.priority)}`} />
-                      <h3 className="text-lg font-semibold text-slate-900 group-hover:text-blue-600 transition-colors">
+                      <h3 className="font-display text-lg font-semibold text-[#181715] transition-colors group-hover:text-[#C84B31]">
                         {task.title}
                       </h3>
                       <Badge className={`text-xs ${getStatusColor(task.status)}`}>
@@ -183,7 +183,7 @@ const TasksManager = () => {
                       <div className="w-16 h-2 bg-slate-200 rounded-full overflow-hidden">
                         <div 
                           className={`h-full transition-all duration-300 ${
-                            progress === 100 ? 'bg-green-500' : 'bg-blue-500'
+                            progress === 100 ? 'bg-[#1E5641]' : 'bg-[#C84B31]'
                           }`}
                           style={{ width: `${progress}%` }}
                         />
@@ -243,7 +243,7 @@ const TasksManager = () => {
           </div>
           <h3 className="text-lg font-medium text-slate-900 mb-2">Aucune tâche trouvée</h3>
           <p className="text-slate-600 mb-4">Essayez de modifier vos critères de recherche</p>
-          <Button className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700">
+          <Button className="rounded-[5px] bg-[#181715] text-xs font-medium text-[#F6F4EF] hover:bg-[#C84B31]">
             <Plus className="w-4 h-4 mr-2" />
             Créer une nouvelle tâche
           </Button>

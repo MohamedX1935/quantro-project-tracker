@@ -1,23 +1,21 @@
-
 import { useState, useEffect } from "react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { 
-  Users, 
-  FolderOpen, 
-  CheckSquare, 
-  TrendingUp, 
+import {
+  LayoutDashboard,
+  Users,
+  FolderOpen,
   Calendar,
   Clock,
   FileText,
-  AlertCircle,
   RefreshCw,
-  LogOut
+  ArrowUpRight,
+  CheckSquare,
+  ShieldCheck,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAdminStats } from "@/hooks/useAdminStats";
+import { AppShell, type NavItem } from "@/components/AppShell";
 
 import ProjectsOverview from "@/components/ProjectsOverview";
 import TeamDashboard from "@/components/TeamDashboard";
@@ -27,312 +25,346 @@ import TaskReportsViewer from "@/components/TaskReportsViewer";
 import EmployeeTasks from "@/components/EmployeeTasks";
 import WeeklyPlanning from "@/components/WeeklyPlanning";
 
+const SECTION_META: Record<string, { title: string; subtitle: string }> = {
+  dashboard: {
+    title: "Vue d’ensemble",
+    subtitle: "Indicateurs opérationnels et état des chantiers en cours",
+  },
+  projects: {
+    title: "Projets",
+    subtitle: "Portefeuille de projets, échéances et équipes assignées",
+  },
+  planning: {
+    title: "Planning hebdomadaire",
+    subtitle: "Répartition des tâches et charge par collaborateur",
+  },
+  team: {
+    title: "Équipe",
+    subtitle: "Suivi d’activité et charge de travail des collaborateurs",
+  },
+  extensions: {
+    title: "Demandes de prolongation",
+    subtitle: "Arbitrage des demandes de report d’échéance",
+  },
+  reports: {
+    title: "Rapports d’intervention",
+    subtitle: "Comptes rendus de fin de tâche, pièces jointes et exports Word",
+  },
+  users: {
+    title: "Utilisateurs",
+    subtitle: "Gestion des comptes administrateurs et collaborateurs",
+  },
+};
+
+const EMPLOYEE_META: Record<string, { title: string; subtitle: string }> = {
+  tasks: {
+    title: "Mes tâches",
+    subtitle: "Missions en cours, échéances et comptes rendus à soumettre",
+  },
+  extensions: {
+    title: "Mes demandes de prolongation",
+    subtitle: "Suivi des reports d’échéance demandés à la direction",
+  },
+  reports: {
+    title: "Mes rapports",
+    subtitle: "Historique de vos comptes rendus de fin de tâche",
+  },
+};
+
 const Index = () => {
   const { user, logout } = useAuth();
   const { stats, isLoading: statsLoading, refreshStats } = useAdminStats();
   const [activeTab, setActiveTab] = useState("dashboard");
+  const [employeeTab, setEmployeeTab] = useState<"tasks" | "extensions" | "reports">("tasks");
+  const [lastUpdated, setLastUpdated] = useState(() => new Date());
 
   // Auto-refresh stats every 30 seconds
   useEffect(() => {
     const interval = setInterval(() => {
       refreshStats();
+      setLastUpdated(new Date());
     }, 30000);
 
     return () => clearInterval(interval);
   }, [refreshStats]);
 
   if (!user) {
-    return <div>Chargement...</div>;
+    return null;
   }
 
-  const isAdmin = user.role === 'admin' || user.role === 'root';
+  const isAdmin = user.role === "admin" || user.role === "root";
 
   if (!isAdmin) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-100">
-        <header className="bg-white/80 backdrop-blur-md border-b border-slate-200 shadow-sm">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="flex items-center justify-between h-16">
-              <div className="flex items-center">
-                <div className="flex-shrink-0">
-                  <h1 className="text-2xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
-                    Quantro
-                  </h1>
-                </div>
-              </div>
-            <div className="flex items-center space-x-4">
-              <span className="text-sm text-slate-600">
-                Bonjour, {user.firstName && user.lastName 
-                  ? `${user.firstName} ${user.lastName}` 
-                  : user.username}
-              </span>
-              <Badge className="bg-green-100 text-green-800 border-green-200">
-                Employé
-              </Badge>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={logout}
-                className="text-slate-600 hover:text-slate-900 hover:bg-slate-100"
-              >
-                <LogOut className="w-4 h-4 mr-2" />
-                Déconnexion
-              </Button>
-            </div>
-            </div>
-          </div>
-        </header>
+    const employeeNav: NavItem[] = [
+      { id: "tasks", label: "Mes tâches", icon: CheckSquare },
+      { id: "extensions", label: "Prolongations", icon: Clock },
+      { id: "reports", label: "Mes rapports", icon: FileText },
+    ];
+    const meta = EMPLOYEE_META[employeeTab];
 
-        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          <EmployeeTasks />
-        </main>
-      </div>
+    return (
+      <AppShell
+        user={user}
+        onLogout={logout}
+        navItems={employeeNav}
+        activeNavId={employeeTab}
+        onSelectNav={(id) => setEmployeeTab(id as "tasks" | "extensions" | "reports")}
+        pageTitle={meta.title}
+        pageSubtitle={meta.subtitle}
+      >
+        <EmployeeTasks controlledTab={employeeTab} onTabChange={setEmployeeTab} />
+      </AppShell>
     );
   }
 
+  const adminNav: NavItem[] = [
+    { id: "dashboard", label: "Vue d’ensemble", icon: LayoutDashboard },
+    { id: "projects", label: "Projets", icon: FolderOpen },
+    { id: "planning", label: "Planning", icon: Calendar },
+    { id: "team", label: "Équipe", icon: Users },
+    {
+      id: "extensions",
+      label: "Prolongations",
+      icon: Clock,
+      badge: stats.pendingExtensionRequests,
+    },
+    { id: "reports", label: "Rapports", icon: FileText },
+  ];
+
+  if (user.role === "root") {
+    adminNav.push({ id: "users", label: "Utilisateurs", icon: ShieldCheck });
+  }
+
+  const meta = SECTION_META[activeTab] ?? SECTION_META.dashboard;
+  const remainingTasks = Math.max(0, stats.totalTasks - stats.completedTasks);
+
+  const handleManualRefresh = () => {
+    refreshStats();
+    setLastUpdated(new Date());
+  };
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-100">
-      {/* Header */}
-      <header className="bg-white/80 backdrop-blur-md border-b border-slate-200 shadow-sm sticky top-0 z-50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16">
-            <div className="flex items-center space-x-4">
-              <div className="w-8 h-8 bg-gradient-to-r from-blue-600 to-indigo-600 rounded-lg flex items-center justify-center">
-                <span className="w-5 h-5 text-white font-bold">Q</span>
-              </div>
-              <div>
-                <h1 className="text-2xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
-                  Quantro
-                </h1>
-                <p className="text-sm text-slate-600">Tableau de bord {user?.role === 'admin' ? 'Administrateur' : 'Employé'}</p>
-              </div>
-            </div>
-            
-            <div className="flex items-center space-x-4">
-              <div className="text-right">
-                <p className="text-sm font-medium text-slate-900">
-                  {user?.firstName && user?.lastName 
-                    ? `${user.firstName} ${user.lastName}` 
-                    : user?.username}
+    <AppShell
+      user={user}
+      onLogout={logout}
+      navItems={adminNav}
+      activeNavId={activeTab}
+      onSelectNav={setActiveTab}
+      pageTitle={meta.title}
+      pageSubtitle={meta.subtitle}
+      headerActions={
+        activeTab === "dashboard" ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleManualRefresh}
+            disabled={statsLoading}
+            className="h-8 rounded-[5px] border-[#DDD8CE] bg-white px-3 text-xs font-medium text-[#181715] hover:bg-[#EFECE6]"
+          >
+            <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${statsLoading ? "animate-spin" : ""}`} />
+            Actualiser
+          </Button>
+        ) : null
+      }
+    >
+      {activeTab === "dashboard" && (
+        <div className="space-y-8">
+          {/* Swiss Architectural Metric Strip — single crisp container divided by 1px hairlines */}
+          <section className="overflow-hidden rounded-[6px] border border-[#DDD8CE] bg-white">
+            <div className="grid grid-cols-1 divide-y divide-[#E7E3DB] sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
+              <div className="p-6">
+                <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#6E6963]">
+                  Projets actifs
                 </p>
-                <p className="text-xs text-slate-600 capitalize">{user?.role}</p>
+                <div className="mt-3 flex items-baseline gap-2">
+                  <span className="font-mono-num text-4xl font-semibold text-[#181715]">
+                    {stats.activeProjects}
+                  </span>
+                  <span className="font-mono-num text-xs text-[#8E8982]">
+                    / {stats.totalProjects} au total
+                  </span>
+                </div>
               </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={logout}
-                className="text-slate-600 hover:text-slate-900 hover:bg-slate-100"
-              >
-                <LogOut className="w-4 h-4 mr-2" />
-                Déconnexion
-              </Button>
+
+              <div className="p-6">
+                <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#6E6963]">
+                  Tâches terminées
+                </p>
+                <div className="mt-3 flex items-baseline gap-2">
+                  <span className="font-mono-num text-4xl font-semibold text-[#1E5641]">
+                    {stats.completedTasks}
+                  </span>
+                  <span className="font-mono-num text-xs text-[#8E8982]">
+                    / {stats.totalTasks} tâches
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-6">
+                <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#6E6963]">
+                  Employés actifs
+                </p>
+                <div className="mt-3 flex items-baseline gap-2">
+                  <span className="font-mono-num text-4xl font-semibold text-[#181715]">
+                    {stats.activeEmployees}
+                  </span>
+                  <span className="font-mono-num text-xs text-[#8E8982]">
+                    / {stats.totalEmployees} inscrits
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-6">
+                <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#6E6963]">
+                  Taux d’avancement
+                </p>
+                <div className="mt-3 flex items-baseline gap-2">
+                  <span className="font-mono-num text-4xl font-semibold text-[#C84B31]">
+                    {stats.successRate}%
+                  </span>
+                  <span className="text-xs text-[#8E8982]">complétion</span>
+                </div>
+              </div>
             </div>
-          </div>
+          </section>
+
+          {/* Asymmetric 7/5 Operational Workspace Grid */}
+          <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Left 7 cols — Operational Summary */}
+            <div className="rounded-[6px] border border-[#DDD8CE] bg-white p-6 lg:col-span-7">
+              <div className="flex items-start justify-between border-b border-[#EFECE6] pb-4">
+                <div>
+                  <h2 className="font-display text-lg font-semibold text-[#181715]">
+                    État opérationnel
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#6E6963]">
+                    Synthèse en direct des tâches, prolongations et comptes rendus
+                  </p>
+                </div>
+                <span className="font-mono-num text-[11px] text-[#8E8982]">
+                  MàJ {lastUpdated.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
+                </span>
+              </div>
+
+              {/* Overall Progress Bar */}
+              <div className="mt-5">
+                <div className="mb-2 flex items-center justify-between text-xs">
+                  <span className="font-medium text-[#44403B]">Progression globale des tâches</span>
+                  <span className="font-mono-num font-semibold text-[#181715]">
+                    {stats.completedTasks} / {stats.totalTasks} ({stats.successRate}%)
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-[2px] bg-[#EFECE6]">
+                  <div
+                    className="h-full bg-[#C84B31] transition-all duration-300"
+                    style={{ width: `${Math.min(100, Math.max(0, stats.successRate))}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Clean Ledger Rows */}
+              <div className="mt-6 divide-y divide-[#EFECE6] border-t border-[#EFECE6]">
+                <div className="flex items-center justify-between py-3.5 text-sm">
+                  <span className="text-[#44403B]">Projets en cours de réalisation</span>
+                  <Badge className="rounded-[4px] border border-[#DDD8CE] bg-[#F6F4EF] font-mono-num text-xs font-semibold text-[#181715] hover:bg-[#F6F4EF]">
+                    {stats.activeProjects}
+                  </Badge>
+                </div>
+                <div className="flex items-center justify-between py-3.5 text-sm">
+                  <span className="text-[#44403B]">Tâches restantes à clôturer</span>
+                  <Badge className="rounded-[4px] border border-[#EAD4B0] bg-[#FDF4E7] font-mono-num text-xs font-semibold text-[#9A5B13] hover:bg-[#FDF4E7]">
+                    {remainingTasks}
+                  </Badge>
+                </div>
+                <div className="flex items-center justify-between py-3.5 text-sm">
+                  <span className="text-[#44403B]">Demandes de prolongation en attente</span>
+                  <Badge
+                    className={`rounded-[4px] font-mono-num text-xs font-semibold ${
+                      stats.pendingExtensionRequests > 0
+                        ? "border border-[#ECC6BC] bg-[#FBF1EE] text-[#B43622] hover:bg-[#FBF1EE]"
+                        : "border border-[#DDD8CE] bg-[#F6F4EF] text-[#57534E] hover:bg-[#F6F4EF]"
+                    }`}
+                  >
+                    {stats.pendingExtensionRequests}
+                  </Badge>
+                </div>
+                <div className="flex items-center justify-between py-3.5 text-sm">
+                  <span className="text-[#44403B]">Rapports de fin de tâche archivés</span>
+                  <Badge className="rounded-[4px] border border-[#CBE1D5] bg-[#EAF3EE] font-mono-num text-xs font-semibold text-[#1E5641] hover:bg-[#EAF3EE]">
+                    {stats.reportsGenerated}
+                  </Badge>
+                </div>
+              </div>
+            </div>
+
+            {/* Right 5 cols — Direct Navigation */}
+            <div className="flex flex-col justify-between rounded-[6px] border border-[#DDD8CE] bg-white p-6 lg:col-span-5">
+              <div>
+                <div className="border-b border-[#EFECE6] pb-4">
+                  <h2 className="font-display text-lg font-semibold text-[#181715]">
+                    Accès directs
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#6E6963]">
+                    Ouvrir un module de pilotage
+                  </p>
+                </div>
+
+                <div className="mt-4 divide-y divide-[#EFECE6]">
+                  {[
+                    {
+                      id: "projects",
+                      label: "Gérer le portefeuille projets",
+                      meta: `${stats.totalProjects} projet(s)`,
+                    },
+                    {
+                      id: "planning",
+                      label: "Consulter le planning de la semaine",
+                      meta: "Vue 7 jours",
+                    },
+                    {
+                      id: "extensions",
+                      label: "Traiter les demandes de prolongation",
+                      meta: `${stats.pendingExtensionRequests} en attente`,
+                    },
+                    {
+                      id: "reports",
+                      label: "Lire et exporter les rapports Word",
+                      meta: `${stats.reportsGenerated} rapport(s)`,
+                    },
+                  ].map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setActiveTab(item.id)}
+                      className="group flex w-full items-center justify-between py-3.5 text-left transition-colors hover:text-[#C84B31]"
+                    >
+                      <div>
+                        <p className="text-sm font-medium text-[#181715] group-hover:text-[#C84B31]">
+                          {item.label}
+                        </p>
+                        <p className="font-mono text-[11px] text-[#8E8982]">{item.meta}</p>
+                      </div>
+                      <ArrowUpRight className="h-4 w-4 text-[#9A948C] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#C84B31]" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-5 rounded-[5px] border border-[#EFECE6] bg-[#F6F4EF] px-4 py-3 text-xs text-[#6E6963]">
+                Les indicateurs se synchronisent automatiquement toutes les <span className="font-mono font-medium text-[#181715]">30s</span>.
+              </div>
+            </div>
+          </section>
         </div>
-      </header>
+      )}
 
-      {/* Main Content */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-          <TabsList className="inline-flex h-10 items-center justify-center rounded-md bg-white/60 backdrop-blur-sm border border-slate-200 shadow-sm p-1 text-muted-foreground w-fit">
-            <TabsTrigger value="dashboard">Tableau de bord</TabsTrigger>
-            <TabsTrigger value="projects">Projets</TabsTrigger>
-            <TabsTrigger value="planning">Planning</TabsTrigger>
-            <TabsTrigger value="team">Équipe</TabsTrigger>
-            <TabsTrigger value="extensions">Prolongations</TabsTrigger>
-            <TabsTrigger value="reports">Rapports</TabsTrigger>
-            {user.role === 'root' && <TabsTrigger value="users">Utilisateurs</TabsTrigger>}
-          </TabsList>
-
-          <TabsContent value="dashboard" className="space-y-6">
-            {/* Statistiques principales */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              <Card className="bg-white/80 backdrop-blur-sm border-slate-200 shadow-sm">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-slate-600">Projets Actifs</CardTitle>
-                  <FolderOpen className="h-4 w-4 text-blue-600" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold text-slate-900">{stats.activeProjects}</div>
-                  <p className="text-xs text-slate-500">
-                    sur {stats.totalProjects} projets au total
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card className="bg-white/80 backdrop-blur-sm border-slate-200 shadow-sm">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-slate-600">Tâches Terminées</CardTitle>
-                  <CheckSquare className="h-4 w-4 text-green-600" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold text-slate-900">{stats.completedTasks}</div>
-                  <p className="text-xs text-slate-500">
-                    sur {stats.totalTasks} tâches au total
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card className="bg-white/80 backdrop-blur-sm border-slate-200 shadow-sm">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-slate-600">Employés Actifs</CardTitle>
-                  <Users className="h-4 w-4 text-indigo-600" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold text-slate-900">{stats.activeEmployees}</div>
-                  <p className="text-xs text-slate-500">
-                    sur {stats.totalEmployees} employés
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card className="bg-white/80 backdrop-blur-sm border-slate-200 shadow-sm">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-slate-600">Taux de Réussite</CardTitle>
-                  <TrendingUp className="h-4 w-4 text-emerald-600" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold text-slate-900">{stats.successRate}%</div>
-                  <p className="text-xs text-slate-500">Tâches terminées</p>
-                </CardContent>
-              </Card>
-            </div>
-
-            {/* Statistiques secondaires */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <Card className="bg-white/80 backdrop-blur-sm border-slate-200 shadow-sm">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-slate-600">Demandes de Prolongation</CardTitle>
-                  <Clock className="h-4 w-4 text-orange-600" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold text-slate-900">{stats.pendingExtensionRequests}</div>
-                  <p className="text-xs text-slate-500">En attente de traitement</p>
-                </CardContent>
-              </Card>
-
-              <Card className="bg-white/80 backdrop-blur-sm border-slate-200 shadow-sm">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-slate-600">Rapports Générés</CardTitle>
-                  <FileText className="h-4 w-4 text-purple-600" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold text-slate-900">{stats.reportsGenerated}</div>
-                  <p className="text-xs text-slate-500">Rapports de tâches</p>
-                </CardContent>
-              </Card>
-
-              <Card className="bg-white/80 backdrop-blur-sm border-slate-200 shadow-sm">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-slate-600">Dernière Mise à Jour</CardTitle>
-                  <RefreshCw className="h-4 w-4 text-slate-600" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-lg font-bold text-slate-900">
-                    {new Date().toLocaleTimeString('fr-FR', { 
-                      hour: '2-digit', 
-                      minute: '2-digit' 
-                    })}
-                  </div>
-                  <p className="text-xs text-slate-500">
-                    {new Date().toLocaleDateString('fr-FR')}
-                  </p>
-                </CardContent>
-              </Card>
-            </div>
-
-            {/* Aperçu rapide */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <Card className="bg-white/80 backdrop-blur-sm border-slate-200 shadow-sm">
-                <CardHeader>
-                  <CardTitle className="text-lg font-semibold text-slate-900">
-                    Résumé des Activités
-                  </CardTitle>
-                  <CardDescription>
-                    Vue d'ensemble des activités récentes
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-slate-600">Projets en cours</span>
-                    <Badge className="bg-blue-100 text-blue-800">
-                      {stats.activeProjects}
-                    </Badge>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-slate-600">Tâches à traiter</span>
-                    <Badge className="bg-yellow-100 text-yellow-800">
-                      {stats.totalTasks - stats.completedTasks}
-                    </Badge>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-slate-600">Demandes en attente</span>
-                    <Badge className="bg-orange-100 text-orange-800">
-                      {stats.pendingExtensionRequests}
-                    </Badge>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card className="bg-white/80 backdrop-blur-sm border-slate-200 shadow-sm">
-                <CardHeader>
-                  <CardTitle className="text-lg font-semibold text-slate-900">
-                    Actions Rapides
-                  </CardTitle>
-                  <CardDescription>
-                    Accès rapide aux fonctionnalités principales
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <Button 
-                    className="w-full justify-start" 
-                    variant="outline"
-                    onClick={() => setActiveTab("projects")}
-                  >
-                    <FolderOpen className="w-4 h-4 mr-2" />
-                    Gérer les projets
-                  </Button>
-                  <Button 
-                    className="w-full justify-start" 
-                    variant="outline"
-                    onClick={() => setActiveTab("extensions")}
-                  >
-                    <Clock className="w-4 h-4 mr-2" />
-                    Demandes de prolongation
-                  </Button>
-                </CardContent>
-              </Card>
-            </div>
-          </TabsContent>
-
-          <TabsContent value="projects">
-            <ProjectsOverview />
-          </TabsContent>
-
-          <TabsContent value="planning">
-            <WeeklyPlanning />
-          </TabsContent>
-
-          <TabsContent value="team">
-            <TeamDashboard />
-          </TabsContent>
-
-          <TabsContent value="extensions">
-            <ExtensionRequestsManager />
-          </TabsContent>
-
-          <TabsContent value="reports">
-            <TaskReportsViewer />
-          </TabsContent>
-
-          {user.role === 'root' && (
-            <TabsContent value="users">
-              <UserManagement />
-            </TabsContent>
-          )}
-        </Tabs>
-      </main>
-    </div>
+      {activeTab === "projects" && <ProjectsOverview />}
+      {activeTab === "planning" && <WeeklyPlanning />}
+      {activeTab === "team" && <TeamDashboard />}
+      {activeTab === "extensions" && <ExtensionRequestsManager />}
+      {activeTab === "reports" && <TaskReportsViewer />}
+      {activeTab === "users" && user.role === "root" && <UserManagement />}
+    </AppShell>
   );
 };
 

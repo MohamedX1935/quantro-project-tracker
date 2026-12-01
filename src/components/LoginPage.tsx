@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
+import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { LogIn, Shield } from 'lucide-react';
+import { QuantroBrand } from '@/components/QuantroMark';
 import { useAuth } from '@/contexts/AuthContext';
 
 const LoginPage = () => {
@@ -22,87 +22,145 @@ const LoginPage = () => {
     try {
       const success = await login(identifier, password);
       if (!success) {
-        setError('Identifiant/email ou mot de passe incorrect');
+        setError('Identifiant/email ou mot de passe incorrect.');
       }
     } catch (err) {
       console.error('Login error:', err);
-      setError('Erreur de connexion');
+      setError('Impossible de joindre le service d’authentification.');
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-100 flex items-center justify-center p-4">
-      <Card className="w-full max-w-md bg-white/80 backdrop-blur-sm border-slate-200 shadow-lg">
-        <CardHeader className="text-center">
-          <div className="mx-auto w-12 h-12 bg-gradient-to-r from-blue-600 to-indigo-600 rounded-lg flex items-center justify-center mb-4">
-            <Shield className="w-6 h-6 text-white" />
-          </div>
-          <CardTitle className="text-2xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
-            Quantro
-          </CardTitle>
-          <CardDescription className="text-slate-600">
-            Connectez-vous à votre espace de travail
-          </CardDescription>
-        </CardHeader>
+    <div className="grid min-h-screen grid-cols-1 bg-[#F6F4EF] lg:grid-cols-12">
+      {/* Left Editorial Panel — Obsidian with subtle architectural grid */}
+      <div className="architectural-grid relative hidden flex-col justify-between border-r border-[#262421] bg-[#161513] p-12 text-[#F6F4EF] lg:col-span-7 lg:flex">
+        <div className="flex items-center justify-between">
+          <QuantroBrand variant="dark" size="lg" />
+          <span className="border border-[#2E2B27] bg-[#1D1B18] px-2.5 py-1 font-mono text-[11px] uppercase tracking-[0.14em] text-[#9A948C]">
+            v2.0 · Opérations
+          </span>
+        </div>
 
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="max-w-xl space-y-6">
+          <div className="h-[2px] w-10 bg-[#C84B31]" aria-hidden="true" />
+          <h1 className="font-display text-4xl font-semibold leading-[1.12] tracking-tight text-[#F6F4EF] xl:text-[46px]">
+            Suivez vos projets, vos délais et vos rapports d’intervention au même endroit.
+          </h1>
+          <p className="max-w-md text-[15px] leading-relaxed text-[#A8A29A]">
+            Un outil de coordination conçu pour les équipes qui livrent sur le terrain comme au bureau :
+            affectations claires, planning hebdomadaire et comptes rendus structurés.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-3 gap-6 border-t border-[#262421] pt-6">
+          <div>
+            <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#7C7770]">01 · Projets</p>
+            <p className="mt-1.5 text-sm text-[#D7D2CA]">Échéances, priorités et suivi par site</p>
+          </div>
+          <div>
+            <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#7C7770]">02 · Délais</p>
+            <p className="mt-1.5 text-sm text-[#D7D2CA]">Prolongations tracées et validées</p>
+          </div>
+          <div>
+            <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#7C7770]">03 · Rapports</p>
+            <p className="mt-1.5 text-sm text-[#D7D2CA]">Pièces jointes et export Word (.docx)</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Right Sign-In Form — Warm Paper */}
+      <div className="flex flex-col justify-between p-6 sm:p-12 lg:col-span-5">
+        <div className="lg:hidden">
+          <QuantroBrand variant="light" subtitle="Opérations" />
+        </div>
+
+        <div className="mx-auto my-auto w-full max-w-[380px] py-10">
+          <div className="mb-8 space-y-2">
+            <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#C84B31]">
+              Accès sécurisé
+            </p>
+            <h2 className="font-display text-3xl font-semibold text-[#181715]">
+              Connexion
+            </h2>
+            <p className="text-sm text-[#6E6963]">
+              Saisissez vos identifiants fournis par votre administrateur.
+            </p>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-5">
             <div className="space-y-2">
-              <Label htmlFor="identifier">Email ou identifiant</Label>
+              <Label
+                htmlFor="identifier"
+                className="text-xs font-semibold uppercase tracking-[0.06em] text-[#44403B]"
+              >
+                Email ou identifiant
+              </Label>
               <Input
                 id="identifier"
                 type="text"
                 autoComplete="username"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="ex. prenom.nom@entreprise.com ou identifiant"
+                placeholder="prenom.nom@entreprise.com"
                 required
                 disabled={isLoading}
+                className="h-11 rounded-[5px] border-[#D6D1C7] bg-white px-3.5 text-[#181715] placeholder:text-[#9A948C] focus-visible:border-[#181715] focus-visible:ring-[#C84B31]"
               />
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="password">Mot de passe</Label>
+              <Label
+                htmlFor="password"
+                className="text-xs font-semibold uppercase tracking-[0.06em] text-[#44403B]"
+              >
+                Mot de passe
+              </Label>
               <Input
                 id="password"
                 type="password"
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Saisissez votre mot de passe"
+                placeholder="••••••••"
                 required
                 disabled={isLoading}
+                className="h-11 rounded-[5px] border-[#D6D1C7] bg-white px-3.5 text-[#181715] placeholder:text-[#9A948C] focus-visible:border-[#181715] focus-visible:ring-[#C84B31]"
               />
             </div>
 
             {error && (
-              <Alert variant="destructive">
-                <AlertDescription>{error}</AlertDescription>
+              <Alert variant="destructive" className="rounded-[5px] border-[#E8B4A8] bg-[#FCECE9] text-[#8F2816]">
+                <AlertDescription className="text-sm">{error}</AlertDescription>
               </Alert>
             )}
 
             <Button
               type="submit"
-              className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700"
               disabled={isLoading}
+              className="h-11 w-full rounded-[5px] bg-[#181715] text-sm font-medium text-[#F6F4EF] transition-colors hover:bg-[#C84B31]"
             >
               {isLoading ? (
                 <>
-                  <div className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin mr-2" />
-                  Connexion...
+                  <span className="mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#F6F4EF]/30 border-t-[#F6F4EF]" />
+                  Connexion en cours...
                 </>
               ) : (
-                <>
-                  <LogIn className="w-4 h-4 mr-2" />
-                  Se connecter
-                </>
+                <span className="flex items-center justify-center gap-2">
+                  Accéder à l’espace
+                  <ArrowRight className="h-4 w-4" />
+                </span>
               )}
             </Button>
           </form>
-        </CardContent>
-      </Card>
+        </div>
+
+        <div className="flex items-center justify-between border-t border-[#E3DFD7] pt-4 text-xs text-[#8E8982]">
+          <span>Quantro · Gestion de projets</span>
+          <span className="font-mono text-[11px]">TLS / RLS</span>
+        </div>
+      </div>
     </div>
   );
 };

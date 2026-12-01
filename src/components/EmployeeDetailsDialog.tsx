@@ -51,7 +51,7 @@ const EmployeeDetailsDialog = ({ employee, open, onOpenChange }: EmployeeDetails
         <DialogHeader>
           <div className="flex items-center space-x-4">
             <Avatar className="w-16 h-16">
-              <AvatarFallback className="bg-gradient-to-r from-blue-500 to-indigo-500 text-white text-lg font-semibold">
+              <AvatarFallback className="rounded-[5px] bg-[#181715] font-mono text-lg font-semibold text-[#F6F4EF]">
                 {employeeInitials}
               </AvatarFallback>
             </Avatar>
@@ -98,7 +98,7 @@ const EmployeeDetailsDialog = ({ employee, open, onOpenChange }: EmployeeDetails
             <Card className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => stats.assignedProjects.length > 0 && setShowProjectsList(true)}>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                 <CardTitle className="text-sm font-medium">Projets Assignés</CardTitle>
-                <FolderOpen className="h-4 w-4 text-blue-600" />
+                <FolderOpen className="h-4 w-4 text-[#C84B31]" />
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold">

@@ -53,7 +53,7 @@ const FilterDialog = ({ type }: FilterDialogProps) => {
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button variant="outline" className="bg-white/80 backdrop-blur-sm border-slate-200">
+        <Button variant="outline" className="h-9 rounded-[5px] border-[#D6D1C7] bg-white text-xs font-medium text-[#181715] hover:bg-[#EFECE6]">
           <Filter className="w-4 h-4 mr-2" />
           Filtrer
         </Button>

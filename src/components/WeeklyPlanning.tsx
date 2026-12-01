@@ -329,7 +329,7 @@ const WeeklyPlanning = () => {
       {/* Planning en slider horizontal */}
       <div className="relative">
         {isLoading && (
-          <div className="absolute inset-0 bg-background/80 backdrop-blur-sm z-10 flex items-center justify-center rounded-lg">
+          <div className="absolute inset-0 z-10 flex items-center justify-center rounded-[6px] bg-[#F6F4EF]/85">
             <div className="flex flex-col items-center space-y-2 text-muted-foreground">
               <Loader2 className="h-6 w-6 animate-spin" />
               <span className="text-sm">Chargement du planning...</span>

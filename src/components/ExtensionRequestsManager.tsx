@@ -84,7 +84,7 @@ const ExtensionRequestsManager = () => {
 
   return (
     <div className="space-y-6">
-      <Card className="bg-white/80 backdrop-blur-sm border-slate-200 shadow-sm">
+      <Card className="rounded-[6px] border border-[#DDD8CE] bg-white shadow-none">
         <CardHeader>
           <CardTitle className="text-lg font-semibold text-slate-900 flex items-center">
             <Clock className="w-5 h-5 mr-2" />

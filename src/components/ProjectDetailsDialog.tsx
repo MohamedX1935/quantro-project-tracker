@@ -90,7 +90,7 @@ const ProjectDetailsDialog = ({ project, open, onOpenChange }: ProjectDetailsDia
       case "moyenne":
         return "text-orange-600";
       case "basse":
-        return "text-blue-600";
+        return "text-[#C84B31]";
       default:
         return "text-gray-600";
     }
@@ -188,7 +188,7 @@ const ProjectDetailsDialog = ({ project, open, onOpenChange }: ProjectDetailsDia
               {assignedEmployees.map((employee) => (
                 <div key={employee.id} className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-200">
                   <div className="flex items-center space-x-3">
-                    <div className="w-10 h-10 bg-gradient-to-r from-blue-500 to-indigo-500 rounded-full flex items-center justify-center text-white text-sm font-medium">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-[5px] bg-[#181715] font-mono text-xs font-semibold text-[#F6F4EF]">
                       {employee.firstName && employee.lastName 
                         ? `${employee.firstName[0]}${employee.lastName[0]}` 
                         : employee.username.slice(0, 2).toUpperCase()}

@@ -278,34 +278,34 @@ const ProjectDetails = () => {
   const getStatusColor = (status: string) => {
     switch (status) {
       case "Terminé":
-        return "bg-green-100 text-green-800 border-green-200";
+        return "border border-[#CBE1D5] bg-[#EAF3EE] text-[#1E5641]";
       case "En cours":
-        return "bg-blue-100 text-blue-800 border-blue-200";
+        return "border border-[#ECC6BC] bg-[#FBF1EE] text-[#B43622]";
       case "Rapport soumis":
-        return "bg-orange-100 text-orange-800 border-orange-200";
+        return "border border-[#EAD4B0] bg-[#FDF4E7] text-[#9A5B13]";
       default:
-        return "bg-gray-100 text-gray-800 border-gray-200";
+        return "border border-[#DDD8CE] bg-[#EFECE6] text-[#57534E]";
     }
   };
 
   const getPriorityColor = (priority: string) => {
     switch (priority) {
       case "haute":
-        return "bg-red-100 text-red-800 border-red-200";
+        return "border border-[#E8B4A8] bg-[#FCECE9] text-[#8F2816]";
       case "moyenne":
-        return "bg-yellow-100 text-yellow-800 border-yellow-200";
+        return "border border-[#EAD4B0] bg-[#FDF4E7] text-[#9A5B13]";
       case "basse":
-        return "bg-green-100 text-green-800 border-green-200";
+        return "border border-[#CBE1D5] bg-[#EAF3EE] text-[#1E5641]";
       default:
-        return "bg-gray-100 text-gray-800 border-gray-200";
+        return "border border-[#DDD8CE] bg-[#EFECE6] text-[#57534E]";
     }
   };
 
   if (projectsLoading || isLoading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-100">
-        <div className="flex items-center justify-center py-12">
-          <div className="text-lg text-slate-600">Chargement du projet...</div>
+      <div className="flex min-h-screen items-center justify-center bg-[#F6F4EF]">
+        <div className="font-mono text-xs uppercase tracking-[0.14em] text-[#6E6963]">
+          Chargement du projet...
         </div>
       </div>
     );
@@ -313,10 +313,16 @@ const ProjectDetails = () => {
 
   if (!project) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-100">
-        <div className="flex items-center justify-center py-12">
-          <div className="text-lg text-slate-600">Projet non trouvé</div>
-        </div>
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#F6F4EF]">
+        <div className="font-display text-lg font-semibold text-[#181715]">Projet introuvable</div>
+        <Button
+          variant="outline"
+          onClick={() => navigate('/')}
+          className="rounded-[5px] border-[#D6D1C7] bg-white text-[#181715]"
+        >
+          <ArrowLeft className="mr-2 h-4 w-4" />
+          Retour aux projets
+        </Button>
       </div>
     );
   }
@@ -325,55 +331,54 @@ const ProjectDetails = () => {
   const progress = projectTasks.length > 0 ? (completedTasks / projectTasks.length) * 100 : 0;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-100">
+    <div className="min-h-screen bg-[#F6F4EF] text-[#181715]">
       {/* Header */}
-      <header className="bg-white/80 backdrop-blur-md border-b border-slate-200 shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16">
-            <div className="flex items-center">
+      <header className="sticky top-0 z-20 border-b border-[#E3DFD7] bg-[#F6F4EF]/95">
+        <div className="mx-auto max-w-[1360px] px-4 sm:px-8">
+          <div className="flex h-16 items-center justify-between gap-4">
+            <div className="flex min-w-0 items-center gap-3">
               <Button
-                variant="ghost"
+                variant="outline"
+                size="sm"
                 onClick={handleGoBack}
-                className="mr-4 text-slate-600 hover:bg-slate-100"
+                className="h-8 rounded-[5px] border-[#DDD8CE] bg-white px-3 text-xs font-medium text-[#181715] hover:bg-[#EFECE6]"
               >
-                <ArrowLeft className="w-4 h-4 mr-2" />
+                <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
                 Retour
               </Button>
-              <div>
-                <h1 className="text-xl font-bold text-slate-900">{project.name}</h1>
+              <div className="min-w-0 border-l border-[#DDD8CE] pl-3">
+                <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8E8982]">
+                  Dossier projet
+                </p>
+                <h1 className="truncate font-display text-lg font-semibold text-[#181715]">
+                  {project.name}
+                </h1>
               </div>
             </div>
-            
-            <div className="flex items-center space-x-3">
-              <div className="text-right">
-                <p className="text-sm font-medium text-slate-900">
-                  {users.find(u => u.id === project.created_by)?.firstName && users.find(u => u.id === project.created_by)?.lastName 
-                    ? `${users.find(u => u.id === project.created_by)?.firstName} ${users.find(u => u.id === project.created_by)?.lastName}` 
-                    : users.find(u => u.id === project.created_by)?.username || 'Admin'}
+
+            <div className="flex shrink-0 items-center gap-3">
+              <div className="hidden text-right sm:block">
+                <p className="text-xs font-medium text-[#181715]">
+                  {users.find(u => u.id === project.created_by)?.firstName && users.find(u => u.id === project.created_by)?.lastName
+                    ? `${users.find(u => u.id === project.created_by)?.firstName} ${users.find(u => u.id === project.created_by)?.lastName}`
+                    : users.find(u => u.id === project.created_by)?.username || 'Administrateur'}
                 </p>
-                <p className="text-xs text-slate-600">Administrateur</p>
+                <p className="font-mono text-[10px] uppercase tracking-wider text-[#8E8982]">
+                  Responsable
+                </p>
               </div>
               {hasUnsavedChanges && (
-                <span className="text-sm text-orange-600 font-medium">
-                  Modifications non sauvegardées
+                <span className="hidden rounded-[4px] border border-[#EAD4B0] bg-[#FDF4E7] px-2.5 py-1 text-xs font-medium text-[#9A5B13] md:inline-block">
+                  Modifications non enregistrées
                 </span>
               )}
               <Button
                 onClick={handleSaveChanges}
                 disabled={!hasUnsavedChanges || isSaving}
-                className="bg-gradient-to-r from-green-600 to-green-700 hover:from-green-700 hover:to-green-800"
+                className="h-9 rounded-[5px] bg-[#181715] px-4 text-xs font-medium text-[#F6F4EF] hover:bg-[#C84B31] disabled:opacity-40"
               >
-                <Save className="w-4 h-4 mr-2" />
-                {isSaving ? "Sauvegarde..." : "Enregistrer"}
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => navigate('/')}
-                className="text-slate-600 hover:text-slate-900 hover:bg-slate-100"
-              >
-                <LogOut className="w-4 h-4 mr-2" />
-                Déconnexion
+                <Save className="mr-1.5 h-3.5 w-3.5" />
+                {isSaving ? "Enregistrement..." : "Enregistrer"}
               </Button>
             </div>
           </div>
@@ -381,65 +386,94 @@ const ProjectDetails = () => {
       </header>
 
       {/* Main Content */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-          <TabsList className="grid w-full grid-cols-3 bg-white/60 backdrop-blur-sm border border-slate-200 shadow-sm">
-            <TabsTrigger value="overview">Vue d'ensemble</TabsTrigger>
-            <TabsTrigger value="team">Équipe ({assignedEmployees.length})</TabsTrigger>
-            <TabsTrigger value="tasks">Tâches ({projectTasks.length})</TabsTrigger>
+      <main className="mx-auto max-w-[1360px] px-4 py-8 sm:px-8">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+          <TabsList className="inline-flex h-10 rounded-[5px] border border-[#DDD8CE] bg-[#EFECE6] p-1">
+            <TabsTrigger value="overview" className="rounded-[4px] text-xs font-medium data-[state=active]:bg-white data-[state=active]:text-[#181715] data-[state=active]:shadow-none">
+              Vue d’ensemble
+            </TabsTrigger>
+            <TabsTrigger value="team" className="rounded-[4px] text-xs font-medium data-[state=active]:bg-white data-[state=active]:text-[#181715] data-[state=active]:shadow-none">
+              Équipe ({assignedEmployees.length})
+            </TabsTrigger>
+            <TabsTrigger value="tasks" className="rounded-[4px] text-xs font-medium data-[state=active]:bg-white data-[state=active]:text-[#181715] data-[state=active]:shadow-none">
+              Tâches ({projectTasks.length})
+            </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="overview" className="space-y-4">
-            {/* Description du projet */}
-            <Card className="bg-white/80 backdrop-blur-sm border-slate-200 shadow-sm">
-              <CardHeader>
-                <CardTitle className="text-sm font-medium">Description</CardTitle>
+          <TabsContent value="overview" className="space-y-5">
+            <Card className="rounded-[6px] border border-[#DDD8CE] bg-white shadow-none">
+              <CardHeader className="border-b border-[#EFECE6] pb-3">
+                <CardTitle className="font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-[#6E6963]">
+                  Description
+                </CardTitle>
               </CardHeader>
-              <CardContent>
-                <p className="text-sm text-slate-600">{project.description}</p>
+              <CardContent className="pt-4">
+                <p className="text-sm leading-relaxed text-[#44403B]">{project.description}</p>
               </CardContent>
             </Card>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <Card className="bg-white/80 backdrop-blur-sm border-slate-200 shadow-sm">
-                <CardHeader>
-                  <CardTitle className="text-sm font-medium">Progression</CardTitle>
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+              <Card className="rounded-[6px] border border-[#DDD8CE] bg-white shadow-none">
+                <CardHeader className="border-b border-[#EFECE6] pb-3">
+                  <CardTitle className="font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-[#6E6963]">
+                    Progression
+                  </CardTitle>
                 </CardHeader>
-                <CardContent>
-                  <div className="space-y-2">
-                    <Progress value={progress} className="h-3" />
-                    <div className="flex justify-between text-sm text-slate-600">
-                      <span>{completedTasks}/{projectTasks.length} tâches</span>
-                      <span>{Math.round(progress)}%</span>
+                <CardContent className="pt-5">
+                  <div className="space-y-3">
+                    <div className="h-2 w-full overflow-hidden rounded-[2px] bg-[#EFECE6]">
+                      <div
+                        className="h-full bg-[#C84B31] transition-all duration-300"
+                        style={{ width: `${Math.round(progress)}%` }}
+                      />
+                    </div>
+                    <div className="flex justify-between font-mono-num text-xs text-[#6E6963]">
+                      <span>{completedTasks} / {projectTasks.length} tâches terminées</span>
+                      <span className="font-semibold text-[#181715]">{Math.round(progress)}%</span>
                     </div>
                   </div>
                 </CardContent>
               </Card>
 
-              <Card className="bg-white/80 backdrop-blur-sm border-slate-200 shadow-sm">
-                <CardHeader>
-                  <CardTitle className="text-sm font-medium">Informations</CardTitle>
+              <Card className="rounded-[6px] border border-[#DDD8CE] bg-white shadow-none">
+                <CardHeader className="border-b border-[#EFECE6] pb-3">
+                  <CardTitle className="font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-[#6E6963]">
+                    Informations clés
+                  </CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-2">
+                <CardContent className="space-y-3 pt-4 text-sm text-[#44403B]">
                   <div className="flex items-center justify-between">
-                    <span className="text-sm">Priorité:</span>
-                    <Badge className={`text-xs ${getPriorityColor(project.priority)}`}>
+                    <span>Priorité</span>
+                    <Badge className={`rounded-[4px] text-xs font-medium hover:bg-transparent ${getPriorityColor(project.priority)}`}>
                       {project.priority}
                     </Badge>
                   </div>
-                  <div className="flex items-center text-sm">
-                    <Calendar className="w-4 h-4 mr-2 text-slate-500" />
-                    <span>Échéance: {new Date(project.deadline).toLocaleDateString('fr-FR')}</span>
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center text-[#6E6963]">
+                      <Calendar className="mr-2 h-4 w-4 text-[#8E8982]" />
+                      Échéance
+                    </span>
+                    <span className="font-mono-num font-medium text-[#181715]">
+                      {new Date(project.deadline).toLocaleDateString('fr-FR')}
+                    </span>
                   </div>
                   {project.location && (
-                    <div className="flex items-center text-sm">
-                      <MapPin className="w-4 h-4 mr-2 text-slate-500" />
-                      <span>{project.location}</span>
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center text-[#6E6963]">
+                        <MapPin className="mr-2 h-4 w-4 text-[#8E8982]" />
+                        Site
+                      </span>
+                      <span className="font-medium text-[#181715]">{project.location}</span>
                     </div>
                   )}
-                  <div className="flex items-center text-sm">
-                    <Users className="w-4 h-4 mr-2 text-slate-500" />
-                    <span>{assignedEmployees.length} membres d'équipe</span>
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center text-[#6E6963]">
+                      <Users className="mr-2 h-4 w-4 text-[#8E8982]" />
+                      Équipe
+                    </span>
+                    <span className="font-mono-num font-medium text-[#181715]">
+                      {assignedEmployees.length} membre(s)
+                    </span>
                   </div>
                 </CardContent>
               </Card>
@@ -447,24 +481,24 @@ const ProjectDetails = () => {
           </TabsContent>
 
           <TabsContent value="team" className="space-y-4">
-            <div className="flex justify-between items-center">
-              <h3 className="text-lg font-semibold">Équipe assignée</h3>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="font-display text-lg font-semibold text-[#181715]">Équipe assignée</h3>
               {availableEmployees.length > 0 && (
                 <div className="flex gap-2">
-                  <select 
+                  <select
                     onChange={(e) => {
                       const employee = availableEmployees.find(emp => emp.id === e.target.value);
                       if (employee) handleAssignEmployee(employee);
                       e.target.value = '';
                     }}
-                    className="px-3 py-1 border border-slate-200 rounded text-sm bg-white"
+                    className="h-9 rounded-[5px] border border-[#D6D1C7] bg-white px-3 text-sm text-[#181715]"
                     defaultValue=""
                   >
-                    <option value="">Assigner un employé</option>
+                    <option value="">+ Assigner un collaborateur</option>
                     {availableEmployees.map(employee => (
                       <option key={employee.id} value={employee.id}>
-                        {employee.firstName && employee.lastName 
-                          ? `${employee.firstName} ${employee.lastName}` 
+                        {employee.firstName && employee.lastName
+                          ? `${employee.firstName} ${employee.lastName}`
                           : employee.username}
                       </option>
                     ))}
@@ -473,94 +507,101 @@ const ProjectDetails = () => {
               )}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               {assignedEmployees.map((employee) => (
-                <div key={employee.id} className="flex items-center justify-between p-3 bg-white/80 backdrop-blur-sm rounded-lg border border-slate-200">
-                  <div className="flex items-center space-x-3">
-                    <div className="w-10 h-10 bg-gradient-to-r from-blue-500 to-indigo-500 rounded-full flex items-center justify-center text-white text-sm font-medium">
-                      {employee.firstName && employee.lastName 
-                        ? `${employee.firstName[0]}${employee.lastName[0]}` 
+                <div key={employee.id} className="flex items-center justify-between rounded-[6px] border border-[#DDD8CE] bg-white p-3.5">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-[5px] bg-[#181715] font-mono text-xs font-semibold text-[#F6F4EF]">
+                      {employee.firstName && employee.lastName
+                        ? `${employee.firstName[0]}${employee.lastName[0]}`
                         : employee.username.slice(0, 2).toUpperCase()}
                     </div>
                     <div>
-                      <div className="text-sm font-medium">
-                        {employee.firstName && employee.lastName 
-                          ? `${employee.firstName} ${employee.lastName}` 
+                      <div className="text-sm font-medium text-[#181715]">
+                        {employee.firstName && employee.lastName
+                          ? `${employee.firstName} ${employee.lastName}`
                           : employee.username}
                       </div>
-                      <div className="text-xs text-slate-600">Employé</div>
+                      <div className="font-mono text-[11px] uppercase tracking-wider text-[#8E8982]">
+                        Collaborateur
+                      </div>
                     </div>
                   </div>
                   <Button
                     size="sm"
                     variant="outline"
                     onClick={() => handleRemoveEmployee(employee.id)}
-                    className="text-red-600 hover:text-red-800"
+                    className="rounded-[5px] border-[#E8B4A8] text-[#B43622] hover:bg-[#FCECE9]"
                   >
-                    <X className="w-4 h-4" />
+                    <X className="h-4 w-4" />
                   </Button>
                 </div>
               ))}
-              
+
               {assignedEmployees.length === 0 && (
-                <div className="col-span-2 text-center py-8 text-slate-500">
-                  Aucun employé assigné à ce projet
+                <div className="col-span-2 rounded-[6px] border border-dashed border-[#D6D1C7] bg-white py-10 text-center text-sm text-[#6E6963]">
+                  Aucun employé assigné à ce projet.
                 </div>
               )}
             </div>
           </TabsContent>
 
           <TabsContent value="tasks" className="space-y-4">
-            <div className="flex justify-between items-center">
-              <h3 className="text-lg font-semibold">Tâches du projet</h3>
-              <Button onClick={() => setShowCreateTask(true)}>
-                <Plus className="w-4 h-4 mr-2" />
-                Créer une tâche
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg font-semibold text-[#181715]">Tâches du projet</h3>
+              <Button
+                onClick={() => setShowCreateTask(true)}
+                className="rounded-[5px] bg-[#181715] text-xs font-medium text-[#F6F4EF] hover:bg-[#C84B31]"
+              >
+                <Plus className="mr-1.5 h-4 w-4" />
+                Nouvelle tâche
               </Button>
             </div>
 
             <div className="space-y-3">
               {projectTasks.map((task) => (
-                <Card 
-                  key={task.id} 
-                  className={`bg-white/80 backdrop-blur-sm border-slate-200 transition-all duration-300 ${
-                    highlightedTaskId === task.id 
-                      ? 'ring-2 ring-blue-500 bg-blue-50/50 shadow-lg' 
-                      : ''
+                <Card
+                  key={task.id}
+                  className={`rounded-[6px] border bg-white shadow-none transition-colors ${
+                    highlightedTaskId === task.id
+                      ? 'border-[#C84B31] ring-1 ring-[#C84B31]'
+                      : 'border-[#DDD8CE] hover:border-[#BDB6AA]'
                   }`}
                 >
                   <CardContent className="p-4">
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1 min-w-0 mr-4">
-                        <div className="flex items-center space-x-3 mb-2">
-                          <h4 className="text-sm font-semibold text-slate-900">{task.title}</h4>
-                          <Badge className={`text-xs ${getStatusColor(task.status)}`}>
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="min-w-0 flex-1">
+                        <div className="mb-2 flex flex-wrap items-center gap-2">
+                          <h4 className="font-display text-sm font-semibold text-[#181715]">{task.title}</h4>
+                          <Badge className={`rounded-[4px] text-[11px] hover:bg-transparent ${getStatusColor(task.status)}`}>
                             {task.status}
                           </Badge>
-                          <Badge className={`text-xs ${getPriorityColor(task.priority)}`}>
+                          <Badge className={`rounded-[4px] text-[11px] hover:bg-transparent ${getPriorityColor(task.priority)}`}>
                             {task.priority}
                           </Badge>
                           {task.closed_by_admin && (
-                            <Badge className="text-xs bg-gray-100 text-gray-800">
+                            <Badge className="rounded-[4px] border border-[#DDD8CE] bg-[#EFECE6] text-[11px] text-[#57534E] hover:bg-[#EFECE6]">
                               Clôturée
                             </Badge>
                           )}
                         </div>
-                        <p className="text-sm text-slate-600 mb-2">{task.description}</p>
-                        <div className="flex items-center space-x-4 text-xs text-slate-500">
+                        {task.description && (
+                          <p className="mb-2.5 text-sm text-[#6E6963]">{task.description}</p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-4 text-xs text-[#6E6963]">
                           <span className="flex items-center">
-                            <User className="w-3 h-3 mr-1" />
-                            {task.assignee?.firstName && task.assignee?.lastName 
-                              ? `${task.assignee.firstName} ${task.assignee.lastName}` 
+                            <User className="mr-1 h-3.5 w-3.5 text-[#8E8982]" />
+                            {task.assignee?.firstName && task.assignee?.lastName
+                              ? `${task.assignee.firstName} ${task.assignee.lastName}`
                               : task.assignee?.username || 'Non assigné'}
                           </span>
-                          <span className="flex items-center">
-                            <Calendar className="w-3 h-3 mr-1" />
-                            {task.deadline ? new Date(task.deadline).toLocaleDateString('fr-FR') : 'Pas de date limite'}
+                          <span className="flex items-center font-mono-num">
+                            <Calendar className="mr-1 h-3.5 w-3.5 text-[#8E8982]" />
+                            {task.deadline ? new Date(task.deadline).toLocaleDateString('fr-FR') : 'Sans échéance'}
                           </span>
                         </div>
                       </div>
-                      
+
                       <ProjectTaskActions
                         task={task}
                         onTaskDeleted={handleTaskDeleted}
@@ -570,10 +611,10 @@ const ProjectDetails = () => {
                   </CardContent>
                 </Card>
               ))}
-              
+
               {projectTasks.length === 0 && (
-                <div className="text-center py-8 text-slate-500">
-                  Aucune tâche créée pour ce projet
+                <div className="rounded-[6px] border border-dashed border-[#D6D1C7] bg-white py-10 text-center text-sm text-[#6E6963]">
+                  Aucune tâche créée pour ce projet.
                 </div>
               )}
             </div>
@@ -581,9 +622,11 @@ const ProjectDetails = () => {
         </Tabs>
 
         {showCreateTask && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-            <div className="bg-white p-6 rounded-lg max-w-md w-full mx-4">
-              <h3 className="text-lg font-semibold mb-4">Créer une nouvelle tâche</h3>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#161513]/60 p-4">
+            <div className="w-full max-w-md rounded-[6px] border border-[#DDD8CE] bg-white p-6">
+              <h3 className="mb-4 font-display text-lg font-semibold text-[#181715]">
+                Créer une nouvelle tâche
+              </h3>
               <form onSubmit={(e) => {
                 e.preventDefault();
                 const formData = new FormData(e.target as HTMLFormElement);
@@ -599,44 +642,44 @@ const ProjectDetails = () => {
               }}>
                 <div className="space-y-4">
                   <div>
-                    <label className="block text-sm font-medium mb-1">Titre</label>
-                    <input name="title" required className="w-full p-2 border border-slate-200 rounded" />
+                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">Titre</label>
+                    <input name="title" required className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]" />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1">Description</label>
-                    <textarea name="description" className="w-full p-2 border border-slate-200 rounded" rows={3} />
+                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">Description</label>
+                    <textarea name="description" className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]" rows={3} />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1">Assigné à</label>
-                    <select name="assignee" className="w-full p-2 border border-slate-200 rounded">
+                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">Assigné à</label>
+                    <select name="assignee" className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]">
                       <option value="">Non assigné</option>
                       {assignedEmployees.map(employee => (
                         <option key={employee.id} value={employee.id}>
-                          {employee.firstName && employee.lastName 
-                            ? `${employee.firstName} ${employee.lastName}` 
+                          {employee.firstName && employee.lastName
+                            ? `${employee.firstName} ${employee.lastName}`
                             : employee.username}
                         </option>
                       ))}
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1">Priorité</label>
-                    <select name="priority" className="w-full p-2 border border-slate-200 rounded">
+                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">Priorité</label>
+                    <select name="priority" className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]">
                       <option value="basse">Basse</option>
                       <option value="moyenne">Moyenne</option>
                       <option value="haute">Haute</option>
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1">Échéance</label>
-                    <input name="deadline" type="date" className="w-full p-2 border border-slate-200 rounded" />
+                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">Échéance</label>
+                    <input name="deadline" type="date" className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]" />
                   </div>
                 </div>
-                <div className="flex gap-2 mt-6">
-                  <Button type="button" variant="outline" onClick={() => setShowCreateTask(false)}>
+                <div className="mt-6 flex justify-end gap-2">
+                  <Button type="button" variant="outline" onClick={() => setShowCreateTask(false)} className="rounded-[5px] border-[#D6D1C7]">
                     Annuler
                   </Button>
-                  <Button type="submit">
+                  <Button type="submit" className="rounded-[5px] bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]">
                     Créer la tâche
                   </Button>
                 </div>

@@ -248,24 +248,24 @@ const UserManagement = () => {
                   />
                 </div>
                 
-                <div className="bg-blue-50 p-4 rounded-lg">
-                  <div className="flex items-start gap-2">
-                    <FileText className="w-5 h-5 text-blue-600 mt-0.5" />
+                <div className="rounded-[5px] border border-[#DDD8CE] bg-[#F6F4EF] p-4">
+                  <div className="flex items-start gap-2.5">
+                    <FileText className="mt-0.5 h-5 w-5 text-[#C84B31]" />
                     <div>
-                      <h4 className="font-medium text-blue-900">Format CSV requis:</h4>
-                      <p className="text-sm text-blue-700 mt-1">
-                        Les colonnes suivantes sont obligatoires dans cet ordre:
+                      <h4 className="font-medium text-[#181715]">Format CSV requis :</h4>
+                      <p className="mt-1 text-sm text-[#44403B]">
+                        Les colonnes suivantes sont obligatoires dans cet ordre :
                       </p>
-                      <code className="text-xs bg-white px-2 py-1 rounded mt-2 block">
+                      <code className="mt-2 block rounded-[4px] border border-[#DDD8CE] bg-white px-2.5 py-1.5 font-mono text-xs text-[#181715]">
                         username,password,role,firstName,lastName,email
                       </code>
-                      <p className="text-xs text-blue-600 mt-2">
-                        • <strong>username</strong>: Identifiant unique (obligatoire)<br/>
-                        • <strong>password</strong>: Mot de passe (obligatoire)<br/>
-                        • <strong>role</strong>: admin ou employee (obligatoire)<br/>
-                        • <strong>firstName</strong>: Prénom (optionnel)<br/>
-                        • <strong>lastName</strong>: Nom (optionnel)<br/>
-                        • <strong>email</strong>: Adresse email (optionnel)
+                      <p className="mt-2 text-xs leading-relaxed text-[#6E6963]">
+                        • <strong>username</strong> : Identifiant unique (obligatoire)<br/>
+                        • <strong>password</strong> : Mot de passe, 6 car. min. (obligatoire)<br/>
+                        • <strong>role</strong> : admin ou employee (obligatoire)<br/>
+                        • <strong>firstName</strong> : Prénom (optionnel)<br/>
+                        • <strong>lastName</strong> : Nom (optionnel)<br/>
+                        • <strong>email</strong> : Adresse email (optionnel)
                       </p>
                     </div>
                   </div>
@@ -291,7 +291,7 @@ const UserManagement = () => {
 
           <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
             <DialogTrigger asChild>
-              <Button className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700">
+              <Button className="rounded-[5px] bg-[#181715] text-xs font-medium text-[#F6F4EF] hover:bg-[#C84B31]">
                 <Plus className="w-4 h-4 mr-2" />
                 Nouvel utilisateur
               </Button>
@@ -394,23 +394,23 @@ const UserManagement = () => {
         </div>
       </div>
 
-      <Card className="bg-white/80 backdrop-blur-sm border-slate-200 shadow-sm">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Users className="w-5 h-5" />
+      <Card className="rounded-[6px] border border-[#DDD8CE] bg-white shadow-none">
+        <CardHeader className="border-b border-[#EFECE6]">
+          <CardTitle className="flex items-center gap-2 font-display text-lg text-[#181715]">
+            <Users className="w-5 h-5 text-[#C84B31]" />
             Liste des utilisateurs ({users.length})
           </CardTitle>
-          <CardDescription>
+          <CardDescription className="text-xs text-[#6E6963]">
             Gérez les comptes utilisateurs de votre organisation
           </CardDescription>
         </CardHeader>
         
-        <CardContent>
-          <div className="space-y-4">
+        <CardContent className="pt-5">
+          <div className="space-y-3">
             {users.map((user) => (
-              <div key={user.id} className="flex items-center justify-between p-4 bg-slate-50/50 rounded-lg border border-slate-200">
+              <div key={user.id} className="flex items-center justify-between rounded-[6px] border border-[#E3DFD7] bg-[#FAF9F6] p-4">
                 <div className="flex items-center space-x-4">
-                  <div className="w-10 h-10 bg-gradient-to-r from-blue-600 to-indigo-600 rounded-full flex items-center justify-center">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-[5px] bg-[#181715] text-[#F6F4EF]">
                     {getRoleIcon(user.role)}
                   </div>
                   <div>

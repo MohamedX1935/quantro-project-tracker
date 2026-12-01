@@ -35,7 +35,7 @@ const TaskDetailsDialog = ({ task, open, onOpenChange }: TaskDetailsDialogProps)
       case "Moyenne":
         return "text-orange-600";
       case "Normale":
-        return "text-blue-600";
+        return "text-[#C84B31]";
       default:
         return "text-gray-600";
     }
@@ -114,19 +114,19 @@ const TaskDetailsDialog = ({ task, open, onOpenChange }: TaskDetailsDialogProps)
             <CardContent>
               <div className="space-y-2">
                 <div className="flex items-start space-x-2">
-                  <div className="w-2 h-2 bg-blue-500 rounded-full mt-2"></div>
+                  <div className="mt-2 h-2 w-2 rounded-full bg-[#C84B31]"></div>
                   <span className="text-sm text-slate-600">La tâche doit être complètement fonctionnelle</span>
                 </div>
                 <div className="flex items-start space-x-2">
-                  <div className="w-2 h-2 bg-blue-500 rounded-full mt-2"></div>
+                  <div className="mt-2 h-2 w-2 rounded-full bg-[#C84B31]"></div>
                   <span className="text-sm text-slate-600">Les tests doivent être réalisés et validés</span>
                 </div>
                 <div className="flex items-start space-x-2">
-                  <div className="w-2 h-2 bg-blue-500 rounded-full mt-2"></div>
+                  <div className="mt-2 h-2 w-2 rounded-full bg-[#C84B31]"></div>
                   <span className="text-sm text-slate-600">La documentation doit être mise à jour</span>
                 </div>
                 <div className="flex items-start space-x-2">
-                  <div className="w-2 h-2 bg-blue-500 rounded-full mt-2"></div>
+                  <div className="mt-2 h-2 w-2 rounded-full bg-[#C84B31]"></div>
                   <span className="text-sm text-slate-600">Le rapport de fin de tâche doit être soumis</span>
                 </div>
               </div>

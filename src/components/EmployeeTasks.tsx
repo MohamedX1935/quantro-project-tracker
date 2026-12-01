@@ -1,11 +1,10 @@
-
 import { useState } from "react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Calendar, Search, Clock, FileText, AlertCircle, CheckCircle, Play, Pause } from "lucide-react";
+import { Calendar, Search, Clock, FileText, CheckCircle, Play } from "lucide-react";
 import { useEmployeeTasks } from "@/hooks/useEmployeeTasks";
 import { useExtensionRequests } from "@/hooks/useExtensionRequests";
 import { useTaskReports } from "@/hooks/useTaskReports";
@@ -16,63 +15,77 @@ import ExtensionRequestDialog from "./ExtensionRequestDialog";
 import ExtensionRequestStatus from "./ExtensionRequestStatus";
 import TaskReportsViewer from "./TaskReportsViewer";
 
-const EmployeeTasks = () => {
+interface EmployeeTasksProps {
+  controlledTab?: "tasks" | "extensions" | "reports";
+  onTabChange?: (tab: "tasks" | "extensions" | "reports") => void;
+}
+
+const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) => {
+  const [internalTab, setInternalTab] = useState<"tasks" | "extensions" | "reports">("tasks");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedTask, setSelectedTask] = useState<any>(null);
   const [isDetailsDialogOpen, setIsDetailsDialogOpen] = useState(false);
   const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
   const [isExtensionDialogOpen, setIsExtensionDialogOpen] = useState(false);
 
+  const activeTab = controlledTab ?? internalTab;
+  const setActiveTab = (val: string) => {
+    const typed = val as "tasks" | "extensions" | "reports";
+    setInternalTab(typed);
+    onTabChange?.(typed);
+  };
+
   const { tasks, isLoading, updateTaskStatus, refreshTasks } = useEmployeeTasks();
   const { createExtensionRequest } = useExtensionRequests();
   const { createTaskReport } = useTaskReports();
 
-  const filteredTasks = tasks.filter(task =>
-    task.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    task.description?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    task.project?.name.toLowerCase().includes(searchTerm.toLowerCase())
+  const filteredTasks = tasks.filter(
+    (task) =>
+      task.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      task.description?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      task.project?.name.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   const getStatusColor = (status: string) => {
     switch (status) {
       case "Terminé":
-        return "bg-green-100 text-green-800 border-green-200";
+        return "border border-[#CBE1D5] bg-[#EAF3EE] text-[#1E5641]";
       case "En cours":
-        return "bg-blue-100 text-blue-800 border-blue-200";
+        return "border border-[#ECC6BC] bg-[#FBF1EE] text-[#B43622]";
       case "À faire":
-        return "bg-yellow-100 text-yellow-800 border-yellow-200";
+        return "border border-[#EAD4B0] bg-[#FDF4E7] text-[#9A5B13]";
       case "En retard":
-        return "bg-red-100 text-red-800 border-red-200";
+        return "border border-[#E8B4A8] bg-[#FCECE9] text-[#8F2816]";
       default:
-        return "bg-gray-100 text-gray-800 border-gray-200";
+        return "border border-[#DDD8CE] bg-[#EFECE6] text-[#57534E]";
     }
   };
 
-  const getPriorityColor = (priority: string) => {
+  const getPriorityDot = (priority: string) => {
     switch (priority) {
       case "haute":
-        return "bg-red-500";
+        return "bg-[#C84B31]";
       case "moyenne":
-        return "bg-yellow-500";
+        return "bg-[#B87314]";
       case "basse":
-        return "bg-green-500";
+        return "bg-[#1E5641]";
       default:
-        return "bg-gray-500";
+        return "bg-[#8E8982]";
     }
   };
 
   const handleViewDetails = (task: any) => {
-    const assignedByName = task.assigned_by_user 
-      ? (task.assigned_by_user.first_name && task.assigned_by_user.last_name
-          ? `${task.assigned_by_user.first_name} ${task.assigned_by_user.last_name}`
-          : task.assigned_by_user.username)
+    const assignedByName = task.assigned_by_user
+      ? task.assigned_by_user.first_name && task.assigned_by_user.last_name
+        ? `${task.assigned_by_user.first_name} ${task.assigned_by_user.last_name}`
+        : task.assigned_by_user.username
       : "Administrateur";
 
     const taskDetails = {
       ...task,
       project: task.project?.name || "Projet non défini",
       assignedBy: assignedByName,
-      createdAt: task.created_at
+      createdAt: task.created_at,
     };
     setSelectedTask(taskDetails);
     setIsDetailsDialogOpen(true);
@@ -81,8 +94,7 @@ const EmployeeTasks = () => {
   const handleStatusChange = async (taskId: string, newStatus: string) => {
     try {
       if (newStatus === "Terminé") {
-        // Ouvrir le dialogue de rapport
-        const task = tasks.find(t => t.id === taskId);
+        const task = tasks.find((t) => t.id === taskId);
         setSelectedTask(task);
         setIsReportDialogOpen(true);
       } else {
@@ -92,7 +104,7 @@ const EmployeeTasks = () => {
           description: `La tâche a été marquée comme "${newStatus}".`,
         });
       }
-    } catch (error) {
+    } catch {
       toast({
         title: "Erreur",
         description: "Impossible de mettre à jour le statut de la tâche.",
@@ -103,9 +115,10 @@ const EmployeeTasks = () => {
 
   const handleCompleteTask = async (reportData: any) => {
     try {
-      // Créer le rapport
       const report = await createTaskReport({
         task_id: selectedTask.id,
+        task_title: selectedTask.title,
+        project_name: selectedTask.project?.name,
         summary: reportData.summary,
         difficulties: reportData.difficulties,
         solutions: reportData.solutions,
@@ -113,13 +126,12 @@ const EmployeeTasks = () => {
         time_spent: parseFloat(reportData.timeSpent),
         quality_rating: reportData.quality,
         location: reportData.location,
-        attachments: reportData.attachments
+        attachments: reportData.attachments,
       });
 
       if (report) {
-        // Mettre à jour le statut de la tâche
         await updateTaskStatus(selectedTask.id, "Terminé");
-        
+
         toast({
           title: "Tâche terminée",
           description: "La tâche a été marquée comme terminée et le rapport a été généré.",
@@ -127,7 +139,7 @@ const EmployeeTasks = () => {
 
         refreshTasks();
       }
-    } catch (error) {
+    } catch {
       toast({
         title: "Erreur",
         description: "Impossible de terminer la tâche.",
@@ -146,7 +158,7 @@ const EmployeeTasks = () => {
       const success = await createExtensionRequest({
         task_id: selectedTask.id,
         reason: requestData.reason,
-        requested_extension: requestData.extension
+        requested_extension: requestData.extension,
       });
 
       if (success) {
@@ -157,7 +169,7 @@ const EmployeeTasks = () => {
       } else {
         throw new Error("Échec de la création de la demande");
       }
-    } catch (error) {
+    } catch {
       toast({
         title: "Erreur",
         description: "Impossible d'envoyer la demande de prolongation.",
@@ -167,108 +179,124 @@ const EmployeeTasks = () => {
   };
 
   if (isLoading) {
-    return <div className="flex justify-center p-8">Chargement des tâches...</div>;
+    return (
+      <div className="flex justify-center py-12 font-mono text-xs uppercase tracking-[0.14em] text-[#6E6963]">
+        Chargement des tâches...
+      </div>
+    );
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Mes Tâches</h1>
-          <p className="text-slate-600">Gérez vos tâches assignées</p>
+      {activeTab === "tasks" && (
+        <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+          <div className="relative w-full max-w-md">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8E8982]" />
+            <Input
+              placeholder="Filtrer par titre, description ou projet..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="h-10 rounded-[5px] border-[#D6D1C7] bg-white pl-10 text-sm text-[#181715] placeholder:text-[#9A948C]"
+            />
+          </div>
+          <span className="font-mono-num text-xs text-[#6E6963]">
+            {filteredTasks.length} tâche(s) affichée(s)
+          </span>
         </div>
-        
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400 w-4 h-4" />
-          <Input
-            placeholder="Rechercher des tâches..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-10 bg-white/80 backdrop-blur-sm border-slate-200"
-          />
-        </div>
-      </div>
+      )}
 
-      <Tabs defaultValue="tasks" className="space-y-6">
-        <TabsList className="grid w-full grid-cols-3">
-          <TabsTrigger value="tasks">Mes Tâches ({filteredTasks.length})</TabsTrigger>
-          <TabsTrigger value="extensions">Demandes de Prolongation</TabsTrigger>
-          <TabsTrigger value="reports">Mes Rapports</TabsTrigger>
-        </TabsList>
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+        {!controlledTab && (
+          <TabsList className="grid w-full grid-cols-3 rounded-[5px] border border-[#DDD8CE] bg-[#EFECE6] p-1">
+            <TabsTrigger value="tasks">Mes Tâches ({filteredTasks.length})</TabsTrigger>
+            <TabsTrigger value="extensions">Demandes de Prolongation</TabsTrigger>
+            <TabsTrigger value="reports">Mes Rapports</TabsTrigger>
+          </TabsList>
+        )}
 
-        <TabsContent value="tasks" className="space-y-4">
+        <TabsContent value="tasks" className="mt-0 space-y-3">
           {filteredTasks.map((task) => (
-            <Card key={task.id} className="bg-white/80 backdrop-blur-sm border-slate-200 shadow-sm hover:shadow-md transition-all duration-200">
-              <CardContent className="p-6">
-                <div className="flex items-start justify-between mb-4">
-                  <div className="flex-1 min-w-0 mr-4">
-                    <div className="flex items-center space-x-3 mb-2">
-                      <div className={`w-3 h-3 rounded-full ${getPriorityColor(task.priority)}`} />
-                      <h3 className="text-lg font-semibold text-slate-900">{task.title}</h3>
-                      <Badge className={`text-xs ${getStatusColor(task.status)}`}>
+            <Card
+              key={task.id}
+              className="rounded-[6px] border border-[#DDD8CE] bg-white shadow-none transition-colors hover:border-[#BDB6AA]"
+            >
+              <CardContent className="p-5">
+                <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-2 flex flex-wrap items-center gap-2.5">
+                      <span
+                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${getPriorityDot(task.priority)}`}
+                        title={`Priorité ${task.priority}`}
+                      />
+                      <h3 className="font-display text-base font-semibold text-[#181715]">
+                        {task.title}
+                      </h3>
+                      <Badge className={`rounded-[4px] text-[11px] font-medium hover:bg-transparent ${getStatusColor(task.status)}`}>
                         {task.status}
                       </Badge>
                       {task.closed_by_admin && (
-                        <Badge className="text-xs bg-gray-100 text-gray-800">
+                        <Badge className="rounded-[4px] border border-[#DDD8CE] bg-[#EFECE6] text-[11px] text-[#57534E] hover:bg-[#EFECE6]">
                           Clôturée par admin
                         </Badge>
                       )}
                     </div>
-                    <p className="text-slate-600 mb-2 line-clamp-2">{task.description}</p>
-                    <div className="flex items-center space-x-4 text-sm text-slate-500">
-                      <span className="bg-slate-100 px-2 py-1 rounded text-xs font-medium">
+                    {task.description && (
+                      <p className="mb-3 line-clamp-2 text-sm text-[#6E6963]">{task.description}</p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-[#6E6963]">
+                      <span className="rounded-[4px] border border-[#E3DFD7] bg-[#F6F4EF] px-2 py-0.5 font-medium text-[#181715]">
                         {task.project?.name}
                       </span>
                       {task.deadline && (
-                        <span className="flex items-center">
-                          <Calendar className="w-3 h-3 mr-1" />
-                          {new Date(task.deadline).toLocaleDateString('fr-FR')}
+                        <span className="flex items-center font-mono-num">
+                          <Calendar className="mr-1.5 h-3.5 w-3.5 text-[#8E8982]" />
+                          {new Date(task.deadline).toLocaleDateString("fr-FR")}
                         </span>
                       )}
                     </div>
                   </div>
 
-                  <div className="flex flex-col space-y-2">
-                    <Button 
-                      variant="outline" 
+                  <div className="flex shrink-0 flex-row flex-wrap gap-2 sm:flex-col">
+                    <Button
+                      variant="outline"
                       size="sm"
                       onClick={() => handleViewDetails(task)}
-                      className="bg-white/50 hover:bg-white border-slate-200"
+                      className="rounded-[5px] border-[#D6D1C7] bg-white text-[#181715] hover:bg-[#EFECE6]"
                     >
-                      <FileText className="w-4 h-4 mr-2" />
-                      Voir détails
+                      <FileText className="mr-1.5 h-3.5 w-3.5" />
+                      Détails
                     </Button>
-                    
+
                     {task.status !== "Terminé" && !task.closed_by_admin && (
                       <>
                         {task.status === "À faire" && (
-                          <Button 
+                          <Button
                             size="sm"
                             onClick={() => handleStatusChange(task.id, "En cours")}
-                            className="bg-blue-600 hover:bg-blue-700"
+                            className="rounded-[5px] bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]"
                           >
-                            <Play className="w-4 h-4 mr-2" />
+                            <Play className="mr-1.5 h-3.5 w-3.5" />
                             Commencer
                           </Button>
                         )}
-                        
+
                         {task.status === "En cours" && (
                           <>
-                            <Button 
+                            <Button
                               size="sm"
                               onClick={() => handleStatusChange(task.id, "Terminé")}
-                              className="bg-green-600 hover:bg-green-700"
+                              className="rounded-[5px] bg-[#1E5641] text-[#F6F4EF] hover:bg-[#174332]"
                             >
-                              <CheckCircle className="w-4 h-4 mr-2" />
+                              <CheckCircle className="mr-1.5 h-3.5 w-3.5" />
                               Terminer
                             </Button>
-                            <Button 
+                            <Button
                               variant="outline"
                               size="sm"
                               onClick={() => handleExtensionRequest(task)}
-                              className="bg-white/50 hover:bg-white border-slate-200"
+                              className="rounded-[5px] border-[#D6D1C7] bg-white text-[#181715] hover:bg-[#EFECE6]"
                             >
-                              <Clock className="w-4 h-4 mr-2" />
+                              <Clock className="mr-1.5 h-3.5 w-3.5" />
                               Prolongation
                             </Button>
                           </>
@@ -282,21 +310,23 @@ const EmployeeTasks = () => {
           ))}
 
           {filteredTasks.length === 0 && (
-            <div className="text-center py-12">
-              <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                <FileText className="w-8 h-8 text-slate-400" />
-              </div>
-              <h3 className="text-lg font-medium text-slate-900 mb-2">Aucune tâche trouvée</h3>
-              <p className="text-slate-600">Aucune tâche ne correspond à vos critères de recherche</p>
+            <div className="rounded-[6px] border border-dashed border-[#D6D1C7] bg-white py-14 text-center">
+              <FileText className="mx-auto mb-3 h-7 w-7 text-[#9A948C]" />
+              <h3 className="font-display text-base font-semibold text-[#181715]">
+                Aucune tâche trouvée
+              </h3>
+              <p className="mt-1 text-sm text-[#6E6963]">
+                Aucune mission ne correspond à vos critères actuels.
+              </p>
             </div>
           )}
         </TabsContent>
 
-        <TabsContent value="extensions">
+        <TabsContent value="extensions" className="mt-0">
           <ExtensionRequestStatus />
         </TabsContent>
 
-        <TabsContent value="reports">
+        <TabsContent value="reports" className="mt-0">
           <TaskReportsViewer />
         </TabsContent>
       </Tabs>

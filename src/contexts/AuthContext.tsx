@@ -1,5 +1,6 @@
 import React, { createContext, useContext, ReactNode } from 'react';
 import { useSupabaseAuth } from '@/hooks/useSupabaseAuth';
+import { QuantroMark } from '@/components/QuantroMark';
 
 export interface User {
   id: string;
@@ -43,12 +44,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-100">
-        <div className="text-center">
-          <div className="w-8 h-8 bg-gradient-to-r from-blue-600 to-indigo-600 rounded-lg flex items-center justify-center mx-auto mb-4">
-            <span className="w-5 h-5 text-white font-bold">Q</span>
+      <div className="flex min-h-screen items-center justify-center bg-[#F6F4EF]">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <QuantroMark size={36} variant="light" />
+          <div className="font-mono text-xs uppercase tracking-[0.14em] text-[#6E6963]">
+            Chargement de l’espace...
           </div>
-          <div className="text-lg text-slate-600">Chargement...</div>
         </div>
       </div>
     );
