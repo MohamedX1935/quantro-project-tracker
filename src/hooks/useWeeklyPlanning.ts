@@ -1,10 +1,25 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import { format, startOfWeek, endOfWeek, addWeeks, isSameDay } from 'date-fns';
+import {
+  format,
+  startOfWeek,
+  endOfWeek,
+  startOfMonth,
+  endOfMonth,
+  addDays,
+  addWeeks,
+  addMonths,
+  isSameDay,
+  isSameMonth,
+  eachDayOfInterval,
+} from 'date-fns';
 
-interface WeeklyTask {
+export type PlanningViewMode = 'day' | 'week' | 'month';
+
+export interface PlanningTask {
   id: string;
   title: string;
+  description?: string | null;
   status: string;
   priority: string;
   deadline: string;
@@ -12,23 +27,23 @@ interface WeeklyTask {
   project_id: string;
   assignee?: {
     username: string;
-    first_name?: string;
-    last_name?: string;
+    first_name?: string | null;
+    last_name?: string | null;
   };
   project?: {
     name: string;
   };
 }
 
-interface TasksByDay {
-  [key: string]: WeeklyTask[];
+export interface TasksByDay {
+  [key: string]: PlanningTask[];
 }
 
 interface Employee {
   id: string;
   username: string;
-  first_name?: string;
-  last_name?: string;
+  first_name?: string | null;
+  last_name?: string | null;
 }
 
 interface Project {
@@ -37,41 +52,49 @@ interface Project {
 }
 
 export const useWeeklyPlanning = () => {
-  const [currentWeekStart, setCurrentWeekStart] = useState(() => 
-    startOfWeek(new Date(), { weekStartsOn: 1 })
-  );
+  const [viewMode, setViewMode] = useState<PlanningViewMode>('week');
+  const [anchorDate, setAnchorDate] = useState<Date>(() => new Date());
   const [tasksByDay, setTasksByDay] = useState<TasksByDay>({});
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
-  const [selectedEmployee, setSelectedEmployee] = useState<string>('');
-  const [selectedProject, setSelectedProject] = useState<string>('');
-  
+  const [selectedEmployee, setSelectedEmployee] = useState<string>('ALL');
+  const [selectedProject, setSelectedProject] = useState<string>('ALL');
+  const [selectedPriority, setSelectedPriority] = useState<string>('ALL');
+
   const abortControllerRef = useRef<AbortController | null>(null);
-  const retryCountRef = useRef(0);
 
-  // Dates calculées avec useMemo pour éviter les recalculs
-  const weekEnd = useMemo(() => endOfWeek(currentWeekStart, { weekStartsOn: 1 }), [currentWeekStart]);
-  
-  const weekDates = useMemo(() => {
-    return {
-      start: format(currentWeekStart, 'yyyy-MM-dd'),
-      end: format(weekEnd, 'yyyy-MM-dd')
-    };
-  }, [currentWeekStart, weekEnd]);
+  // Calculer la plage de dates selon la vue active (Jour / Semaine / Mois)
+  const { rangeStart, rangeEnd, daysInRange } = useMemo(() => {
+    let start: Date;
+    let end: Date;
 
-  // Fonction pour initialiser la grille de la semaine
-  const initializeWeekGrid = useMemo(() => {
-    const grid: TasksByDay = {};
-    for (let i = 0; i < 7; i++) {
-      const dayDate = new Date(currentWeekStart);
-      dayDate.setDate(dayDate.getDate() + i);
-      const dayKey = format(dayDate, 'yyyy-MM-dd');
-      grid[dayKey] = [];
+    if (viewMode === 'day') {
+      start = anchorDate;
+      end = anchorDate;
+    } else if (viewMode === 'week') {
+      start = startOfWeek(anchorDate, { weekStartsOn: 1 });
+      end = endOfWeek(anchorDate, { weekStartsOn: 1 });
+    } else {
+      start = startOfWeek(startOfMonth(anchorDate), { weekStartsOn: 1 });
+      end = endOfWeek(endOfMonth(anchorDate), { weekStartsOn: 1 });
     }
-    return grid;
-  }, [currentWeekStart]);
+
+    return {
+      rangeStart: start,
+      rangeEnd: end,
+      daysInRange: eachDayOfInterval({ start, end }),
+    };
+  }, [viewMode, anchorDate]);
+
+  const dateRange = useMemo(
+    () => ({
+      start: format(rangeStart, 'yyyy-MM-dd'),
+      end: format(rangeEnd, 'yyyy-MM-dd'),
+    }),
+    [rangeStart, rangeEnd]
+  );
 
   // Charger les employés et projets une seule fois
   useEffect(() => {
@@ -81,10 +104,9 @@ export const useWeeklyPlanning = () => {
           supabase
             .from('app_users')
             .select('id, username, first_name, last_name')
-            .eq('role', 'employee'),
-          supabase
-            .from('projects')
-            .select('id, name')
+            .eq('role', 'employee')
+            .order('first_name', { ascending: true }),
+          supabase.from('projects').select('id, name').order('name', { ascending: true }),
         ]);
 
         if (employeesResult.error) throw employeesResult.error;
@@ -100,176 +122,149 @@ export const useWeeklyPlanning = () => {
     loadStaticData();
   }, []);
 
-  // Fonction de récupération des tâches avec retry automatique
-  const fetchWeeklyTasks = useCallback(async () => {
-    // Annuler la requête précédente si elle existe
+  const fetchTasks = useCallback(async () => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
-    
     abortControllerRef.current = new AbortController();
     const signal = abortControllerRef.current.signal;
-    
+
     setIsLoading(true);
     setError(null);
 
-    const maxRetries = 2;
+    try {
+      let tasksQuery = supabase
+        .from('project_tasks')
+        .select('id, title, description, status, priority, deadline, assignee_id, project_id')
+        .gte('deadline', dateRange.start)
+        .lte('deadline', dateRange.end)
+        .not('deadline', 'is', null)
+        .order('deadline', { ascending: true });
 
-    const attemptFetch = async (retryCount = 0): Promise<void> => {
-      try {
+      if (selectedEmployee && selectedEmployee !== 'ALL') {
+        tasksQuery = tasksQuery.eq('assignee_id', selectedEmployee);
+      }
+      if (selectedProject && selectedProject !== 'ALL') {
+        tasksQuery = tasksQuery.eq('project_id', selectedProject);
+      }
+      if (selectedPriority && selectedPriority !== 'ALL') {
+        tasksQuery = tasksQuery.eq('priority', selectedPriority);
+      }
+
+      const { data: tasks, error: tasksError } = await tasksQuery;
+      if (signal.aborted) return;
+      if (tasksError) throw tasksError;
+
+      const grid: TasksByDay = {};
+      for (const d of daysInRange) {
+        grid[format(d, 'yyyy-MM-dd')] = [];
+      }
+
+      if (tasks && tasks.length > 0) {
+        const projectIds = [...new Set(tasks.map((t) => t.project_id))];
+        const assigneeIds = [...new Set(tasks.map((t) => t.assignee_id).filter(Boolean))] as string[];
+
+        const [projectsRes, assigneesRes] = await Promise.all([
+          projectIds.length > 0
+            ? supabase.from('projects').select('id, name').in('id', projectIds)
+            : Promise.resolve({ data: [], error: null }),
+          assigneeIds.length > 0
+            ? supabase
+                .from('app_users')
+                .select('id, username, first_name, last_name')
+                .in('id', assigneeIds)
+            : Promise.resolve({ data: [], error: null }),
+        ]);
+
         if (signal.aborted) return;
 
-        // Requête simplifiée pour les tâches sans jointure complexe
-        let tasksQuery = supabase
-          .from('project_tasks')
-          .select('id, title, status, priority, deadline, assignee_id, project_id')
-          .gte('deadline', weekDates.start)
-          .lte('deadline', weekDates.end)
-          .not('deadline', 'is', null)
-          .order('deadline', { ascending: true });
+        const projectsMap = new Map((projectsRes.data ?? []).map((p) => [p.id, p]));
+        const assigneesMap = new Map((assigneesRes.data ?? []).map((a) => [a.id, a]));
 
-        // Appliquer les filtres
-        if (selectedEmployee) {
-          tasksQuery = tasksQuery.eq('assignee_id', selectedEmployee);
-        }
-        if (selectedProject) {
-          tasksQuery = tasksQuery.eq('project_id', selectedProject);
-        }
-
-        const { data: tasks, error: tasksError } = await tasksQuery;
-
-        if (signal.aborted) return;
-        if (tasksError) throw tasksError;
-
-        // Récupérer les données des projets et assignés séparément si nécessaire
-        const weekGrid = { ...initializeWeekGrid };
-
-        if (tasks && tasks.length > 0) {
-          // Récupérer les informations des projets
-          const projectIds = [...new Set(tasks.map(task => task.project_id))];
-          const projectsMap = new Map();
-          
-          if (projectIds.length > 0) {
-            const { data: projectsData, error: projectsError } = await supabase
-              .from('projects')
-              .select('id, name')
-              .in('id', projectIds);
-
-            if (projectsError) throw projectsError;
-            
-            projectsData?.forEach(project => {
-              projectsMap.set(project.id, project);
-            });
-          }
-
-          // Récupérer les informations des assignés
-          const assigneeIds = [...new Set(tasks.map(task => task.assignee_id).filter(Boolean))];
-          const assigneesMap = new Map();
-          
-          if (assigneeIds.length > 0) {
-            const { data: assignees, error: assigneesError } = await supabase
-              .from('app_users')
-              .select('id, username, first_name, last_name')
-              .in('id', assigneeIds);
-
-            if (assigneesError) throw assigneesError;
-            
-            assignees?.forEach(assignee => {
-              assigneesMap.set(assignee.id, assignee);
-            });
-          }
-
-          // Distribuer les tâches par jour
-          tasks.forEach(task => {
-            if (task.deadline) {
-              const taskDate = format(new Date(task.deadline), 'yyyy-MM-dd');
-              if (weekGrid[taskDate]) {
-                const enrichedTask: WeeklyTask = {
-                  ...task,
-                  assignee: task.assignee_id ? assigneesMap.get(task.assignee_id) : undefined,
-                  project: projectsMap.get(task.project_id)
-                };
-                weekGrid[taskDate].push(enrichedTask);
-              }
-            }
+        for (const task of tasks) {
+          if (!task.deadline) continue;
+          const dayKey = task.deadline.slice(0, 10);
+          if (!grid[dayKey]) grid[dayKey] = [];
+          grid[dayKey].push({
+            ...task,
+            deadline: dayKey,
+            assignee: task.assignee_id ? assigneesMap.get(task.assignee_id) : undefined,
+            project: projectsMap.get(task.project_id),
           });
         }
-
-        if (!signal.aborted) {
-          setTasksByDay(weekGrid);
-          retryCountRef.current = 0; // Reset retry count on success
-        }
-
-      } catch (err: any) {
-        if (signal.aborted) return;
-        
-        console.error('Erreur lors du chargement des tâches (tentative', retryCount + 1, '):', err);
-        
-        if (retryCount < maxRetries && !signal.aborted) {
-          // Retry après un délai progressif
-          const delay = Math.pow(2, retryCount) * 1000; // 1s, 2s, 4s...
-          setTimeout(() => {
-            if (!signal.aborted) {
-              attemptFetch(retryCount + 1);
-            }
-          }, delay);
-        } else {
-          // Toutes les tentatives ont échoué
-          if (!signal.aborted) {
-            setError('Impossible de charger les tâches. Vérifiez votre connexion.');
-            setTasksByDay(initializeWeekGrid);
-          }
-        }
       }
-    };
 
-    try {
-      await attemptFetch();
+      if (!signal.aborted) {
+        setTasksByDay(grid);
+      }
+    } catch (err) {
+      if (signal.aborted) return;
+      console.error('Erreur lors du chargement du planning:', err);
+      setError('Impossible de charger les tâches du planning.');
     } finally {
       if (!signal.aborted) {
         setIsLoading(false);
       }
     }
-  }, [weekDates.start, weekDates.end, selectedEmployee, selectedProject, initializeWeekGrid]);
+  }, [dateRange.start, dateRange.end, selectedEmployee, selectedProject, selectedPriority, daysInRange]);
 
-  // Charger les tâches quand la semaine ou les filtres changent
   useEffect(() => {
-    fetchWeeklyTasks();
-    
-    // Cleanup function pour annuler les requêtes en cours
+    fetchTasks();
     return () => {
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
+      abortControllerRef.current?.abort();
     };
-  }, [fetchWeeklyTasks]);
+  }, [fetchTasks]);
 
-  // Navigation entre les semaines
-  const goToPreviousWeek = useCallback(() => {
-    setCurrentWeekStart(prev => addWeeks(prev, -1));
+  const goToPrevious = useCallback(() => {
+    setAnchorDate((prev) => {
+      if (viewMode === 'day') return addDays(prev, -1);
+      if (viewMode === 'week') return addWeeks(prev, -1);
+      return addMonths(prev, -1);
+    });
+  }, [viewMode]);
+
+  const goToNext = useCallback(() => {
+    setAnchorDate((prev) => {
+      if (viewMode === 'day') return addDays(prev, 1);
+      if (viewMode === 'week') return addWeeks(prev, 1);
+      return addMonths(prev, 1);
+    });
+  }, [viewMode]);
+
+  const goToToday = useCallback(() => {
+    setAnchorDate(new Date());
   }, []);
 
-  const goToNextWeek = useCallback(() => {
-    setCurrentWeekStart(prev => addWeeks(prev, 1));
+  const openDayView = useCallback((date: Date) => {
+    setAnchorDate(date);
+    setViewMode('day');
   }, []);
 
-  const goToCurrentWeek = useCallback(() => {
-    setCurrentWeekStart(startOfWeek(new Date(), { weekStartsOn: 1 }));
-  }, []);
+  const isToday = useCallback((date: Date) => isSameDay(date, new Date()), []);
+  const isInActiveMonth = useCallback(
+    (date: Date) => isSameMonth(date, anchorDate),
+    [anchorDate]
+  );
 
-  // Utilitaires
-  const isCurrentWeek = useCallback(() => {
-    const thisWeekStart = startOfWeek(new Date(), { weekStartsOn: 1 });
-    return isSameDay(currentWeekStart, thisWeekStart);
-  }, [currentWeekStart]);
-
-  const isToday = useCallback((date: Date) => {
-    return isSameDay(date, new Date());
-  }, []);
+  const isCurrentPeriod = useCallback(() => {
+    const today = new Date();
+    if (viewMode === 'day') return isSameDay(anchorDate, today);
+    if (viewMode === 'week') {
+      return isSameDay(
+        startOfWeek(anchorDate, { weekStartsOn: 1 }),
+        startOfWeek(today, { weekStartsOn: 1 })
+      );
+    }
+    return isSameMonth(anchorDate, today);
+  }, [viewMode, anchorDate]);
 
   return {
-    currentWeekStart,
-    weekEnd,
+    viewMode,
+    setViewMode,
+    anchorDate,
+    rangeStart,
+    rangeEnd,
+    daysInRange,
     tasksByDay,
     isLoading,
     error,
@@ -277,13 +272,17 @@ export const useWeeklyPlanning = () => {
     projects,
     selectedEmployee,
     selectedProject,
+    selectedPriority,
     setSelectedEmployee,
     setSelectedProject,
-    goToPreviousWeek,
-    goToNextWeek,
-    goToCurrentWeek,
-    isCurrentWeek,
+    setSelectedPriority,
+    goToPrevious,
+    goToNext,
+    goToToday,
+    openDayView,
+    isCurrentPeriod,
     isToday,
-    refreshTasks: fetchWeeklyTasks
+    isInActiveMonth,
+    refreshPlanning: fetchTasks,
   };
 };

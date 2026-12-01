@@ -36,8 +36,8 @@ const SECTION_META: Record<string, { title: string; subtitle: string }> = {
     subtitle: "Portefeuille de projets, échéances et équipes assignées",
   },
   planning: {
-    title: "Planning hebdomadaire",
-    subtitle: "Répartition des tâches et charge par collaborateur",
+    title: "Planning",
+    subtitle: "Vue jour, semaine et mois des échéances par collaborateur et projet",
   },
   team: {
     title: "Équipe",
