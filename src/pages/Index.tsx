@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -71,12 +72,54 @@ const EMPLOYEE_META: Record<string, { title: string; subtitle: string }> = {
   },
 };
 
+const VALID_ADMIN_TABS = ["dashboard", "projects", "planning", "team", "extensions", "reports", "users"] as const;
+const VALID_EMPLOYEE_TABS = ["tasks", "extensions", "reports"] as const;
+
 const Index = () => {
   const { user, logout } = useAuth();
   const { stats, isLoading: statsLoading, refreshStats } = useAdminStats();
-  const [activeTab, setActiveTab] = useState("dashboard");
-  const [employeeTab, setEmployeeTab] = useState<"tasks" | "extensions" | "reports">("tasks");
+  const [searchParams, setSearchParams] = useSearchParams();
   const [lastUpdated, setLastUpdated] = useState(() => new Date());
+
+  const tabParam = searchParams.get("tab");
+  const activeTab =
+    tabParam && (VALID_ADMIN_TABS as readonly string[]).includes(tabParam)
+      ? tabParam
+      : "dashboard";
+  const employeeTab: "tasks" | "extensions" | "reports" =
+    tabParam && (VALID_EMPLOYEE_TABS as readonly string[]).includes(tabParam)
+      ? (tabParam as "tasks" | "extensions" | "reports")
+      : "tasks";
+
+  const setActiveTab = (tab: string) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (tab === "dashboard") {
+          next.delete("tab");
+        } else {
+          next.set("tab", tab);
+        }
+        return next;
+      },
+      { replace: true }
+    );
+  };
+
+  const setEmployeeTab = (tab: "tasks" | "extensions" | "reports") => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (tab === "tasks") {
+          next.delete("tab");
+        } else {
+          next.set("tab", tab);
+        }
+        return next;
+      },
+      { replace: true }
+    );
+  };
 
   // Auto-refresh stats every 30 seconds
   useEffect(() => {

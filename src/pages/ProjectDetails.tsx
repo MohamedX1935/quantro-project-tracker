@@ -15,14 +15,32 @@ import ProjectTaskActions from "@/components/ProjectTaskActions";
 const ProjectDetails = () => {
   const { projectId } = useParams();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [assignedEmployees, setAssignedEmployees] = useState<any[]>([]);
   const [projectTasks, setProjectTasks] = useState<any[]>([]);
   const [showCreateTask, setShowCreateTask] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
-  const [activeTab, setActiveTab] = useState("overview");
+  const tabFromUrl = searchParams.get('tab');
+  const activeTab =
+    tabFromUrl && ['overview', 'team', 'tasks'].includes(tabFromUrl)
+      ? tabFromUrl
+      : 'overview';
+  const setActiveTab = (tab: string) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (tab === 'overview') {
+          next.delete('tab');
+        } else {
+          next.set('tab', tab);
+        }
+        return next;
+      },
+      { replace: true }
+    );
+  };
   const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null);
   const { users, user } = useAuth();
   const { projects, isLoading: projectsLoading } = useProjects();
