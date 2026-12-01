@@ -68,7 +68,7 @@ const ProjectsOverview = () => {
     }
   };
 
-  if (isLoading) {
+  if (isLoading && projects.length === 0) {
     return (
       <div className="flex items-center justify-center py-12 font-mono text-xs uppercase tracking-[0.14em] text-[#6E6963]">
         Chargement des projets...

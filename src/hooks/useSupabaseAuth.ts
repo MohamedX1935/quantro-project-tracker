@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import type { User } from '@/contexts/AuthContext';
 
@@ -31,6 +31,7 @@ export const useSupabaseAuth = () => {
   const [user, setUser] = useState<User | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const loadedUserIdRef = useRef<string | null>(null);
 
   const fetchUsers = useCallback(async () => {
     const { data, error } = await supabase
@@ -47,10 +48,18 @@ export const useSupabaseAuth = () => {
   }, []);
 
   const loadSessionProfile = useCallback(
-    async (userId: string | null) => {
+    async (userId: string | null, force = false) => {
       if (!userId) {
+        loadedUserIdRef.current = null;
         setUser(null);
         setUsers([]);
+        setIsLoading(false);
+        return;
+      }
+
+      // Éviter de recharger le profil (et de provoquer un re-render global)
+      // lorsque Supabase réémet SIGNED_IN / TOKEN_REFRESHED au retour sur l'onglet
+      if (!force && loadedUserIdRef.current === userId) {
         setIsLoading(false);
         return;
       }
@@ -64,15 +73,18 @@ export const useSupabaseAuth = () => {
 
         if (error || !data) {
           console.error('Profile not found for authenticated user:', error);
+          loadedUserIdRef.current = null;
           setUser(null);
           setUsers([]);
           return;
         }
 
+        loadedUserIdRef.current = data.id;
         setUser(mapAppUser(data));
         await fetchUsers();
       } catch (err) {
         console.error('Error loading session profile:', err);
+        loadedUserIdRef.current = null;
         setUser(null);
       } finally {
         setIsLoading(false);
@@ -91,12 +103,15 @@ export const useSupabaseAuth = () => {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
-      // Avoid calling Supabase synchronously inside onAuthStateChange callback
+      if (event === 'TOKEN_REFRESHED') return;
+      const nextUserId = session?.user?.id ?? null;
+      if (nextUserId && nextUserId === loadedUserIdRef.current) return;
+
       setTimeout(() => {
         if (mounted) {
-          loadSessionProfile(session?.user?.id ?? null);
+          loadSessionProfile(nextUserId);
         }
       }, 0);
     });
@@ -119,11 +134,12 @@ export const useSupabaseAuth = () => {
       return false;
     }
 
-    await loadSessionProfile(data.user.id);
+    await loadSessionProfile(data.user.id, true);
     return true;
   };
 
   const logoutUser = async (): Promise<void> => {
+    loadedUserIdRef.current = null;
     await supabase.auth.signOut();
     setUser(null);
     setUsers([]);

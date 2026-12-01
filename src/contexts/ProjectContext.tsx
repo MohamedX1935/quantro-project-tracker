@@ -124,11 +124,13 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
     }
   };
 
+  const userId = user?.id;
+
   useEffect(() => {
-    if (user) {
+    if (userId) {
       refreshProjects();
     }
-  }, [user, refreshProjects]);
+  }, [userId, refreshProjects]);
 
   return (
     <ProjectContext.Provider
