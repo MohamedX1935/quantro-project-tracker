@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Calendar, MapPin, Users, CheckSquare, Clock, User, Plus, X, ArrowLeft, Save, LogOut } from "lucide-react";
+import { Calendar, MapPin, Users, User, Plus, X, ArrowLeft, Check, Loader2 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProjects } from "@/contexts/ProjectContext";
@@ -22,7 +22,6 @@ const ProjectDetails = () => {
   const [showCreateTask, setShowCreateTask] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const tabFromUrl = searchParams.get('tab');
   const activeTab =
     tabFromUrl && ['overview', 'team', 'tasks'].includes(tabFromUrl)
@@ -132,53 +131,131 @@ const ProjectDetails = () => {
     }
   };
 
-  const handleAssignEmployee = (employee: any) => {
-    setAssignedEmployees(prev => [...prev, employee]);
-    setHasUnsavedChanges(true);
-    toast({
-      title: "Employé assigné temporairement",
-      description: `${employee.firstName && employee.lastName 
-        ? `${employee.firstName} ${employee.lastName}` 
-        : employee.username
-      } sera assigné au projet après sauvegarde.`,
-    });
+  const handleAssignEmployee = async (employee: any) => {
+    if (!projectId) return;
+    const displayName =
+      employee.firstName && employee.lastName
+        ? `${employee.firstName} ${employee.lastName}`
+        : employee.username;
+
+    // Mise à jour optimiste + enregistrement automatique immédiat
+    setAssignedEmployees((prev) =>
+      prev.some((e) => e.id === employee.id) ? prev : [...prev, employee]
+    );
+    setIsSaving(true);
+
+    try {
+      const { error } = await supabase
+        .from('project_assignments')
+        .insert({
+          project_id: projectId,
+          employee_id: employee.id,
+        });
+
+      if (error) throw error;
+
+      toast({
+        title: "Membre ajouté",
+        description: `${displayName} a été assigné au projet.`,
+      });
+    } catch (error) {
+      console.error('Error assigning employee:', error);
+      setAssignedEmployees((prev) => prev.filter((e) => e.id !== employee.id));
+      toast({
+        title: "Erreur",
+        description: `Impossible d'assigner ${displayName} au projet.`,
+        variant: "destructive",
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const handleRemoveEmployee = (employeeId: string) => {
-    const employee = assignedEmployees.find(emp => emp.id === employeeId);
-    setAssignedEmployees(prev => prev.filter(emp => emp.id !== employeeId));
-    setHasUnsavedChanges(true);
-    toast({
-      title: "Employé retiré temporairement",
-      description: `${employee?.firstName && employee?.lastName 
-        ? `${employee.firstName} ${employee.lastName}` 
-        : employee?.username
-      } sera retiré du projet après sauvegarde.`,
-    });
+  const handleRemoveEmployee = async (employeeId: string) => {
+    if (!projectId) return;
+    const employee = assignedEmployees.find((emp) => emp.id === employeeId);
+    const displayName =
+      employee?.firstName && employee?.lastName
+        ? `${employee.firstName} ${employee.lastName}`
+        : employee?.username || "L'employé";
+
+    // Mise à jour optimiste + suppression immédiate en base
+    setAssignedEmployees((prev) => prev.filter((emp) => emp.id !== employeeId));
+    setIsSaving(true);
+
+    try {
+      const { error } = await supabase
+        .from('project_assignments')
+        .delete()
+        .eq('project_id', projectId)
+        .eq('employee_id', employeeId);
+
+      if (error) throw error;
+
+      toast({
+        title: "Membre retiré",
+        description: `${displayName} a été retiré du projet.`,
+      });
+    } catch (error) {
+      console.error('Error removing employee:', error);
+      if (employee) {
+        setAssignedEmployees((prev) => [...prev, employee]);
+      }
+      toast({
+        title: "Erreur",
+        description: `Impossible de retirer ${displayName} du projet.`,
+        variant: "destructive",
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const handleCreateTask = (taskData: any) => {
-    const newTask = {
-      id: `temp_${Date.now()}`,
-      title: taskData.title,
-      description: taskData.description,
-      assignee: taskData.assignee,
-      assignee_id: taskData.assignee?.id || null,
-      assigned_by: user?.id, // Définir l'assignateur pour les nouvelles tâches
-      status: "En cours",
-      priority: taskData.priority,
-      deadline: taskData.deadline,
-      project_id: projectId,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString()
-    };
-    setProjectTasks(prev => [...prev, newTask]);
-    setShowCreateTask(false);
-    setHasUnsavedChanges(true);
-    toast({
-      title: "Tâche créée temporairement",
-      description: "La nouvelle tâche sera sauvegardée après enregistrement.",
-    });
+  const handleCreateTask = async (taskData: any) => {
+    if (!projectId) return;
+    setIsSaving(true);
+
+    try {
+      const { data: created, error } = await supabase
+        .from('project_tasks')
+        .insert({
+          project_id: projectId,
+          title: String(taskData.title || '').trim(),
+          description: taskData.description ? String(taskData.description).trim() : null,
+          assignee_id: taskData.assignee?.id || null,
+          assigned_by: user?.id || null,
+          status: "En cours",
+          priority: taskData.priority || "moyenne",
+          deadline: taskData.deadline || null,
+        })
+        .select()
+        .single();
+
+      if (error || !created) throw error ?? new Error('Création échouée');
+
+      setProjectTasks((prev) => [
+        ...prev,
+        {
+          ...created,
+          assignee: taskData.assignee || null,
+        },
+      ]);
+      setShowCreateTask(false);
+
+      toast({
+        title: "Tâche créée",
+        description: `La tâche « ${created.title} » a été enregistrée automatiquement.`,
+      });
+    } catch (error) {
+      console.error('Error creating task:', error);
+      toast({
+        title: "Erreur",
+        description: "Impossible de créer la tâche.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleTaskDeleted = (taskId: string) => {
@@ -195,103 +272,8 @@ const ProjectDetails = () => {
     );
   };
 
-  const handleSaveChanges = async () => {
-    if (!projectId) return;
-    
-    setIsSaving(true);
-    try {
-      // Sauvegarder les assignations d'employés
-      // D'abord supprimer les anciennes assignations
-      const { error: deleteAssignmentsError } = await supabase
-        .from('project_assignments')
-        .delete()
-        .eq('project_id', projectId);
-
-      if (deleteAssignmentsError) {
-        throw deleteAssignmentsError;
-      }
-
-      // Ajouter les nouvelles assignations
-      if (assignedEmployees.length > 0) {
-        const assignmentsToInsert = assignedEmployees.map(emp => ({
-          project_id: projectId,
-          employee_id: emp.id,
-          assigned_at: new Date().toISOString()
-        }));
-
-        const { error: insertAssignmentsError } = await supabase
-          .from('project_assignments')
-          .insert(assignmentsToInsert);
-
-        if (insertAssignmentsError) {
-          throw insertAssignmentsError;
-        }
-      }
-
-      // Sauvegarder les tâches
-      // D'abord supprimer les anciennes tâches
-      const { error: deleteTasksError } = await supabase
-        .from('project_tasks')
-        .delete()
-        .eq('project_id', projectId);
-
-      if (deleteTasksError) {
-        throw deleteTasksError;
-      }
-
-      // Ajouter les nouvelles tâches
-      if (projectTasks.length > 0) {
-        const tasksToInsert = projectTasks.map(task => ({
-          project_id: projectId,
-          title: task.title,
-          description: task.description,
-          assignee_id: task.assignee_id,
-          // Préserver l'assignateur original ou utiliser l'utilisateur actuel pour les nouvelles tâches
-          assigned_by: task.assigned_by || user?.id,
-          status: task.status,
-          priority: task.priority,
-          deadline: task.deadline,
-          created_at: task.created_at,
-          updated_at: new Date().toISOString()
-        }));
-
-        const { error: insertTasksError } = await supabase
-          .from('project_tasks')
-          .insert(tasksToInsert);
-
-        if (insertTasksError) {
-          throw insertTasksError;
-        }
-      }
-
-      setHasUnsavedChanges(false);
-      toast({
-        title: "Modifications sauvegardées",
-        description: "Toutes les modifications ont été enregistrées avec succès.",
-      });
-      
-      // Recharger les données pour s'assurer de la cohérence
-      await loadProjectData();
-    } catch (error) {
-      console.error('Error saving changes:', error);
-      toast({
-        title: "Erreur de sauvegarde",
-        description: "Impossible de sauvegarder les modifications.",
-        variant: "destructive",
-      });
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
   const handleGoBack = () => {
-    if (hasUnsavedChanges) {
-      if (confirm("Vous avez des modifications non sauvegardées. Voulez-vous vraiment quitter sans sauvegarder ?")) {
-        navigate('/');
-      }
-    } else {
-      navigate('/');
-    }
+    navigate('/?tab=projects');
   };
 
   const getStatusColor = (status: string) => {
@@ -386,19 +368,25 @@ const ProjectDetails = () => {
                   Responsable
                 </p>
               </div>
-              {hasUnsavedChanges && (
-                <span className="hidden rounded-[4px] border border-[#EAD4B0] bg-[#FDF4E7] px-2.5 py-1 text-xs font-medium text-[#9A5B13] md:inline-block">
-                  Modifications non enregistrées
-                </span>
-              )}
-              <Button
-                onClick={handleSaveChanges}
-                disabled={!hasUnsavedChanges || isSaving}
-                className="h-9 rounded-[5px] bg-[#181715] px-4 text-xs font-medium text-[#F6F4EF] hover:bg-[#C84B31] disabled:opacity-40"
+              <div
+                className={`inline-flex items-center gap-1.5 rounded-[5px] border px-2.5 py-1.5 font-mono text-[11px] font-medium transition-colors ${
+                  isSaving
+                    ? "border-[#EAD4B0] bg-[#FDF4E7] text-[#9A5B13]"
+                    : "border-[#CBE1D5] bg-[#EAF3EE] text-[#1E5641]"
+                }`}
               >
-                <Save className="mr-1.5 h-3.5 w-3.5" />
-                {isSaving ? "Enregistrement..." : "Enregistrer"}
-              </Button>
+                {isSaving ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>Enregistrement...</span>
+                  </>
+                ) : (
+                  <>
+                    <Check className="h-3.5 w-3.5" />
+                    <span>Synchronisé</span>
+                  </>
+                )}
+              </div>
             </div>
           </div>
         </div>
