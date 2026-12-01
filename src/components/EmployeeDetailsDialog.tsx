@@ -56,15 +56,22 @@ const EmployeeDetailsDialog = ({ employee, open, onOpenChange }: EmployeeDetails
               </AvatarFallback>
             </Avatar>
             <div>
-              <DialogTitle className="text-xl">{employeeDisplayName}</DialogTitle>
-              <DialogDescription className="text-base">
-                {employee.role === 'employee' ? 'Employé' : employee.role}
+              <DialogTitle className="font-display text-xl text-[#181715]">{employeeDisplayName}</DialogTitle>
+              <DialogDescription className="text-sm text-[#6E6963]">
+                {employee.specialty || (employee.role === 'employee' ? 'Collaborateur' : employee.role)}
               </DialogDescription>
-              {stats.isActive && (
-                <Badge className={`mt-1 ${getStatusColor("Actif")}`}>
-                  Actif
-                </Badge>
-              )}
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                {employee.specialty && (
+                  <Badge className="rounded-[4px] border border-[#ECC6BC] bg-[#FBF1EE] font-mono text-[10.5px] font-medium text-[#C84B31] hover:bg-[#FBF1EE]">
+                    {employee.specialty}
+                  </Badge>
+                )}
+                {stats.isActive && (
+                  <Badge className="rounded-[4px] border border-[#CBE1D5] bg-[#EAF3EE] text-[10.5px] font-medium text-[#1E5641] hover:bg-[#EAF3EE]">
+                    Actif
+                  </Badge>
+                )}
+              </div>
             </div>
           </div>
         </DialogHeader>

@@ -28,6 +28,7 @@ interface AuthContextType {
     specialty?: string;
   }) => Promise<boolean>;
   deleteUser: (userId: string) => Promise<boolean>;
+  refreshUsers: () => Promise<void>;
   isAuthenticated: boolean;
 }
 
@@ -42,6 +43,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     logoutUser,
     createUser,
     deleteUser,
+    refreshUsers,
   } = useSupabaseAuth();
 
   if (isLoading) {
@@ -66,6 +68,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         logout: logoutUser,
         createUser,
         deleteUser,
+        refreshUsers,
         isAuthenticated: !!user,
       }}
     >
