@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Calendar, MapPin, Users, User, Plus, X, ArrowLeft, Check, Loader2, Pencil } from "lucide-react";
+import { Calendar, MapPin, Users, User, Plus, X, ArrowLeft, Check, Loader2, Pencil, Clock } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProjects } from "@/contexts/ProjectContext";
@@ -19,6 +19,7 @@ const ProjectDetails = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [assignedEmployees, setAssignedEmployees] = useState<any[]>([]);
   const [projectTasks, setProjectTasks] = useState<any[]>([]);
+  const [pendingExtensionsByTask, setPendingExtensionsByTask] = useState<Record<string, { requested_extension: string | null }>>({});
   const [showCreateTask, setShowCreateTask] = useState(false);
   const [editingTask, setEditingTask] = useState<any | null>(null);
   const [taskEditForm, setTaskEditForm] = useState({
@@ -135,6 +136,24 @@ const ProjectDetails = () => {
           assignee: task.assignee_id ? users.find(u => u.id === task.assignee_id) : null
         }));
         setProjectTasks(tasksWithAssignees);
+
+        // Charger les demandes de prolongation en attente pour ces tâches
+        const taskIds = tasks.map((t) => t.id);
+        if (taskIds.length > 0) {
+          const { data: extData } = await supabase
+            .from('extension_requests')
+            .select('task_id, requested_extension')
+            .in('task_id', taskIds)
+            .eq('status', 'En attente');
+
+          const extMap: Record<string, { requested_extension: string | null }> = {};
+          for (const row of extData ?? []) {
+            extMap[row.task_id] = { requested_extension: row.requested_extension };
+          }
+          setPendingExtensionsByTask(extMap);
+        } else {
+          setPendingExtensionsByTask({});
+        }
       }
     } catch (error) {
       console.error('Error loading project data:', error);
@@ -757,13 +776,17 @@ const ProjectDetails = () => {
             </div>
 
             <div className="space-y-3">
-              {projectTasks.map((task) => (
+              {projectTasks.map((task) => {
+                const pendingExt = pendingExtensionsByTask[task.id];
+                return (
                 <Card
                   key={task.id}
-                  className={`rounded-[6px] border bg-white shadow-none transition-colors ${
+                  className={`rounded-[6px] border shadow-none transition-colors ${
                     highlightedTaskId === task.id
-                      ? 'border-[#C84B31] ring-1 ring-[#C84B31]'
-                      : 'border-[#DDD8CE] hover:border-[#BDB6AA]'
+                      ? 'border-[#C84B31] bg-white ring-1 ring-[#C84B31]'
+                      : pendingExt
+                      ? 'border-[#EAD4B0] border-l-4 border-l-[#B87314] bg-[#FFFCF7]'
+                      : 'border-[#DDD8CE] bg-white hover:border-[#BDB6AA]'
                   }`}
                 >
                   <CardContent className="p-4">
@@ -777,6 +800,18 @@ const ProjectDetails = () => {
                           <Badge className={`rounded-[4px] text-[11px] hover:bg-transparent ${getPriorityColor(task.priority)}`}>
                             {task.priority}
                           </Badge>
+                          {pendingExt && (
+                            <button
+                              type="button"
+                              onClick={() => navigate('/?tab=extensions')}
+                              className="inline-flex items-center gap-1 rounded-[4px] border border-[#EAD4B0] bg-[#FDF4E7] px-2 py-0.5 text-[11px] font-medium text-[#9A5B13] transition-colors hover:bg-[#F7E5C4]"
+                              title="Voir la demande de prolongation"
+                            >
+                              <Clock className="h-3 w-3" />
+                              Prolongation en attente
+                              {pendingExt.requested_extension ? ` (+${pendingExt.requested_extension})` : ''}
+                            </button>
+                          )}
                           {task.closed_by_admin && (
                             <Badge className="rounded-[4px] border border-[#DDD8CE] bg-[#EFECE6] text-[11px] text-[#57534E] hover:bg-[#EFECE6]">
                               Clôturée
@@ -820,7 +855,8 @@ const ProjectDetails = () => {
                     </div>
                   </CardContent>
                 </Card>
-              ))}
+                );
+              })}
 
               {projectTasks.length === 0 && (
                 <div className="rounded-[6px] border border-dashed border-[#D6D1C7] bg-white py-10 text-center text-sm text-[#6E6963]">

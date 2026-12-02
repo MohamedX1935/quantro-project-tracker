@@ -36,8 +36,11 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
   };
 
   const { tasks, isLoading, updateTaskStatus, refreshTasks } = useEmployeeTasks();
-  const { createExtensionRequest } = useExtensionRequests();
+  const { requests: extensionRequests, createExtensionRequest } = useExtensionRequests();
   const { createTaskReport } = useTaskReports();
+
+  const getLatestExtension = (taskId: string) =>
+    extensionRequests.find((r) => r.task_id === taskId) ?? null;
 
   const filteredTasks = tasks.filter(
     (task) =>
@@ -215,99 +218,154 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
         )}
 
         <TabsContent value="tasks" className="mt-0 space-y-3">
-          {filteredTasks.map((task) => (
-            <Card
-              key={task.id}
-              className="rounded-[6px] border border-[#DDD8CE] bg-white shadow-none transition-colors hover:border-[#BDB6AA]"
-            >
-              <CardContent className="p-5">
-                <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
-                  <div className="min-w-0 flex-1">
-                    <div className="mb-2 flex flex-wrap items-center gap-2.5">
-                      <span
-                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${getPriorityDot(task.priority)}`}
-                        title={`Priorité ${task.priority}`}
-                      />
-                      <h3 className="font-display text-base font-semibold text-[#181715]">
-                        {task.title}
-                      </h3>
-                      <Badge className={`rounded-[4px] text-[11px] font-medium hover:bg-transparent ${getStatusColor(task.status)}`}>
-                        {task.status}
-                      </Badge>
-                      {task.closed_by_admin && (
-                        <Badge className="rounded-[4px] border border-[#DDD8CE] bg-[#EFECE6] text-[11px] text-[#57534E] hover:bg-[#EFECE6]">
-                          Clôturée par admin
+          {filteredTasks.map((task) => {
+            const latestExt = getLatestExtension(task.id);
+            const hasPendingExt = latestExt?.status === "En attente";
+            const hasApprovedExt = latestExt?.status === "Approuvée";
+            const hasRejectedExt = latestExt?.status === "Rejetée";
+
+            return (
+              <Card
+                key={task.id}
+                className={`rounded-[6px] border shadow-none transition-colors ${
+                  hasPendingExt
+                    ? "border-[#EAD4B0] border-l-4 border-l-[#B87314] bg-[#FFFCF7]"
+                    : "border-[#DDD8CE] bg-white hover:border-[#BDB6AA]"
+                }`}
+              >
+                <CardContent className="p-5">
+                  <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+                    <div className="min-w-0 flex-1">
+                      <div className="mb-2 flex flex-wrap items-center gap-2">
+                        <span
+                          className={`h-2.5 w-2.5 shrink-0 rounded-full ${getPriorityDot(task.priority)}`}
+                          title={`Priorité ${task.priority}`}
+                        />
+                        <h3 className="font-display text-base font-semibold text-[#181715]">
+                          {task.title}
+                        </h3>
+                        <Badge className={`rounded-[4px] text-[11px] font-medium hover:bg-transparent ${getStatusColor(task.status)}`}>
+                          {task.status}
                         </Badge>
+                        {hasPendingExt && (
+                          <Badge className="inline-flex items-center gap-1 rounded-[4px] border border-[#EAD4B0] bg-[#FDF4E7] text-[11px] font-medium text-[#9A5B13] hover:bg-[#FDF4E7]">
+                            <Clock className="h-3 w-3" />
+                            Prolongation en attente
+                            {latestExt?.requested_extension ? ` (+${latestExt.requested_extension})` : ""}
+                          </Badge>
+                        )}
+                        {hasApprovedExt && task.status !== "Terminé" && (
+                          <Badge className="rounded-[4px] border border-[#CBE1D5] bg-[#EAF3EE] text-[11px] font-medium text-[#1E5641] hover:bg-[#EAF3EE]">
+                            Prolongation approuvée
+                          </Badge>
+                        )}
+                        {hasRejectedExt && task.status !== "Terminé" && (
+                          <Badge className="rounded-[4px] border border-[#E8B4A8] bg-[#FCECE9] text-[11px] font-medium text-[#8F2816] hover:bg-[#FCECE9]">
+                            Prolongation refusée
+                          </Badge>
+                        )}
+                        {task.closed_by_admin && (
+                          <Badge className="rounded-[4px] border border-[#DDD8CE] bg-[#EFECE6] text-[11px] text-[#57534E] hover:bg-[#EFECE6]">
+                            Clôturée par admin
+                          </Badge>
+                        )}
+                      </div>
+                      {task.description && (
+                        <p className="mb-3 line-clamp-2 text-sm text-[#6E6963]">{task.description}</p>
                       )}
-                    </div>
-                    {task.description && (
-                      <p className="mb-3 line-clamp-2 text-sm text-[#6E6963]">{task.description}</p>
-                    )}
-                    <div className="flex flex-wrap items-center gap-3 text-xs text-[#6E6963]">
-                      <span className="rounded-[4px] border border-[#E3DFD7] bg-[#F6F4EF] px-2 py-0.5 font-medium text-[#181715]">
-                        {task.project?.name}
-                      </span>
-                      {task.deadline && (
-                        <span className="flex items-center font-mono-num">
-                          <Calendar className="mr-1.5 h-3.5 w-3.5 text-[#8E8982]" />
-                          {new Date(task.deadline).toLocaleDateString("fr-FR")}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex shrink-0 flex-row flex-wrap gap-2 sm:flex-col">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleViewDetails(task)}
-                      className="rounded-[5px] border-[#D6D1C7] bg-white text-[#181715] hover:bg-[#EFECE6]"
-                    >
-                      <FileText className="mr-1.5 h-3.5 w-3.5" />
-                      Détails
-                    </Button>
-
-                    {task.status !== "Terminé" && !task.closed_by_admin && (
-                      <>
-                        {task.status === "À faire" && (
-                          <Button
-                            size="sm"
-                            onClick={() => handleStatusChange(task.id, "En cours")}
-                            className="rounded-[5px] bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]"
+                      {hasPendingExt && latestExt && (
+                        <div className="mb-3 flex items-center justify-between gap-3 rounded-[5px] border border-[#EAD4B0] bg-[#FDF4E7]/70 px-3 py-2 text-xs text-[#9A5B13]">
+                          <span className="truncate">
+                            <strong>Demande envoyée :</strong>{" "}
+                            {latestExt.requested_extension || "Délai supplémentaire"} — en attente de validation par la direction.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab("extensions")}
+                            className="shrink-0 font-mono text-[11px] font-semibold underline hover:text-[#181715]"
                           >
-                            <Play className="mr-1.5 h-3.5 w-3.5" />
-                            Commencer
-                          </Button>
+                            Suivre
+                          </button>
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-[#6E6963]">
+                        <span className="rounded-[4px] border border-[#E3DFD7] bg-[#F6F4EF] px-2 py-0.5 font-medium text-[#181715]">
+                          {task.project?.name}
+                        </span>
+                        {task.deadline && (
+                          <span className="flex items-center font-mono-num">
+                            <Calendar className="mr-1.5 h-3.5 w-3.5 text-[#8E8982]" />
+                            {new Date(task.deadline).toLocaleDateString("fr-FR")}
+                          </span>
                         )}
+                      </div>
+                    </div>
 
-                        {task.status === "En cours" && (
-                          <>
+                    <div className="flex shrink-0 flex-row flex-wrap gap-2 sm:flex-col">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleViewDetails(task)}
+                        className="rounded-[5px] border-[#D6D1C7] bg-white text-[#181715] hover:bg-[#EFECE6]"
+                      >
+                        <FileText className="mr-1.5 h-3.5 w-3.5" />
+                        Détails
+                      </Button>
+
+                      {task.status !== "Terminé" && !task.closed_by_admin && (
+                        <>
+                          {task.status === "À faire" && (
                             <Button
                               size="sm"
-                              onClick={() => handleStatusChange(task.id, "Terminé")}
-                              className="rounded-[5px] bg-[#1E5641] text-[#F6F4EF] hover:bg-[#174332]"
+                              onClick={() => handleStatusChange(task.id, "En cours")}
+                              className="rounded-[5px] bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]"
                             >
-                              <CheckCircle className="mr-1.5 h-3.5 w-3.5" />
-                              Terminer
+                              <Play className="mr-1.5 h-3.5 w-3.5" />
+                              Commencer
                             </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => handleExtensionRequest(task)}
-                              className="rounded-[5px] border-[#D6D1C7] bg-white text-[#181715] hover:bg-[#EFECE6]"
-                            >
-                              <Clock className="mr-1.5 h-3.5 w-3.5" />
-                              Prolongation
-                            </Button>
-                          </>
-                        )}
-                      </>
-                    )}
+                          )}
+
+                          {task.status === "En cours" && (
+                            <>
+                              <Button
+                                size="sm"
+                                onClick={() => handleStatusChange(task.id, "Terminé")}
+                                className="rounded-[5px] bg-[#1E5641] text-[#F6F4EF] hover:bg-[#174332]"
+                              >
+                                <CheckCircle className="mr-1.5 h-3.5 w-3.5" />
+                                Terminer
+                              </Button>
+                              {hasPendingExt ? (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => setActiveTab("extensions")}
+                                  className="rounded-[5px] border-[#EAD4B0] bg-[#FDF4E7] text-[#9A5B13] hover:bg-[#FDF4E7]"
+                                >
+                                  <Clock className="mr-1.5 h-3.5 w-3.5" />
+                                  En attente
+                                </Button>
+                              ) : (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleExtensionRequest(task)}
+                                  className="rounded-[5px] border-[#D6D1C7] bg-white text-[#181715] hover:bg-[#EFECE6]"
+                                >
+                                  <Clock className="mr-1.5 h-3.5 w-3.5" />
+                                  Prolongation
+                                </Button>
+                              )}
+                            </>
+                          )}
+                        </>
+                      )}
+                    </div>
                   </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+                </CardContent>
+              </Card>
+            );
+          })}
 
           {filteredTasks.length === 0 && (
             <div className="rounded-[6px] border border-dashed border-[#D6D1C7] bg-white py-14 text-center">
