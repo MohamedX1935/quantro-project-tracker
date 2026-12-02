@@ -44,7 +44,8 @@ export const useExtensionRequests = () => {
           project_tasks!extension_requests_task_id_fkey (
             title,
             projects!project_tasks_project_id_fkey (
-              name
+              name,
+              created_by
             )
           )
         `);
@@ -62,8 +63,16 @@ export const useExtensionRequests = () => {
         return;
       }
 
+      // Défense en profondeur côté client : un admin ne voit que les demandes des projets qu'il a créés
+      const scopedRequestsData =
+        user?.role === 'admin'
+          ? (requestsData || []).filter(
+              (req) => req.project_tasks?.projects?.created_by === user.id
+            )
+          : requestsData || [];
+
       // Récupérer les informations des employés pour les demandes (côté admin)
-      const employeeIds = [...new Set(requestsData?.map(req => req.employee_id) || [])];
+      const employeeIds = [...new Set(scopedRequestsData.map(req => req.employee_id))];
       let employeesData: any[] = [];
 
       if (employeeIds.length > 0 && user?.role === 'admin') {
@@ -74,14 +83,13 @@ export const useExtensionRequests = () => {
 
         if (!employeesError && employees) {
           employeesData = employees;
-          console.log('Employees data fetched:', employees);
         } else {
           console.error('Error fetching employees:', employeesError);
         }
       }
 
       // Transformer les données pour correspondre à l'interface
-      const transformedRequests = requestsData?.map(request => {
+      const transformedRequests = scopedRequestsData.map(request => {
         const employee = employeesData.find(emp => emp.id === request.employee_id);
         
         return {
