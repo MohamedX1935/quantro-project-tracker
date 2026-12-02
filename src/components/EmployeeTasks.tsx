@@ -118,6 +118,13 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
 
   const handleCompleteTask = async (reportData: any) => {
     try {
+      const rawTimeSpent = reportData.time_spent ?? reportData.timeSpent;
+      const parsedTimeSpent =
+        rawTimeSpent !== undefined && rawTimeSpent !== null && String(rawTimeSpent).trim() !== ""
+          ? parseFloat(String(rawTimeSpent))
+          : undefined;
+      const qualityValue = reportData.quality_rating ?? reportData.quality;
+
       const report = await createTaskReport({
         task_id: selectedTask.id,
         task_title: selectedTask.title,
@@ -126,8 +133,8 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
         difficulties: reportData.difficulties,
         solutions: reportData.solutions,
         recommendations: reportData.recommendations,
-        time_spent: parseFloat(reportData.timeSpent),
-        quality_rating: reportData.quality,
+        time_spent: Number.isNaN(parsedTimeSpent) ? undefined : parsedTimeSpent,
+        quality_rating: qualityValue,
         location: reportData.location,
         attachments: reportData.attachments,
       });
