@@ -1,6 +1,14 @@
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+
+export const STATS_CHANGED_EVENT = 'quantro:stats-changed';
+
+export const notifyStatsChanged = () => {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(STATS_CHANGED_EVENT));
+  }
+};
 
 export interface AdminStats {
   totalProjects: number;
@@ -11,6 +19,7 @@ export interface AdminStats {
   totalEmployees: number;
   successRate: number;
   pendingExtensionRequests: number;
+  pendingReports: number;
   reportsGenerated: number;
 }
 
@@ -24,12 +33,13 @@ export const useAdminStats = () => {
     totalEmployees: 0,
     successRate: 0,
     pendingExtensionRequests: 0,
+    pendingReports: 0,
     reportsGenerated: 0
   });
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchStats = async () => {
+  const fetchStats = useCallback(async () => {
     setIsLoading(true);
     setError(null);
 
@@ -67,7 +77,7 @@ export const useAdminStats = () => {
       // Récupérer les rapports générés
       const { data: reports, error: reportsError } = await supabase
         .from('task_reports')
-        .select('*');
+        .select('id, review_status');
 
       if (reportsError) throw reportsError;
 
@@ -91,6 +101,7 @@ export const useAdminStats = () => {
 
       const successRate = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
       const pendingExtensionRequests = extensionRequests?.length || 0;
+      const pendingReports = reports?.filter(r => r.review_status === 'en_attente').length || 0;
       const reportsGenerated = reports?.length || 0;
 
       setStats({
@@ -102,32 +113,28 @@ export const useAdminStats = () => {
         totalEmployees,
         successRate,
         pendingExtensionRequests,
+        pendingReports,
         reportsGenerated
       });
-
-      console.log('Admin stats loaded:', {
-        totalProjects,
-        activeProjects,
-        completedTasks,
-        totalTasks,
-        activeEmployees,
-        totalEmployees,
-        successRate,
-        pendingExtensionRequests,
-        reportsGenerated
-      });
-
     } catch (error) {
       console.error('Error fetching admin stats:', error);
       setError('Erreur lors du chargement des statistiques');
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchStats();
-  }, []);
+  }, [fetchStats]);
+
+  useEffect(() => {
+    const handleChanged = () => {
+      fetchStats();
+    };
+    window.addEventListener(STATS_CHANGED_EVENT, handleChanged);
+    return () => window.removeEventListener(STATS_CHANGED_EVENT, handleChanged);
+  }, [fetchStats]);
 
   return {
     stats,

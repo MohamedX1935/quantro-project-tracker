@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,8 @@ import {
   Check,
   Loader2,
   RotateCcw,
+  ArrowUpRight,
+  Lock,
 } from "lucide-react";
 import { useTaskReports, type TaskReport, type CreateReportInput } from "@/hooks/useTaskReports";
 import { useAuth } from "@/contexts/AuthContext";
@@ -66,11 +69,22 @@ const formatPerson = (
   return full || p.username;
 };
 
-const TaskReportsViewer = () => {
+interface TaskReportsViewerProps {
+  onUpdated?: () => void;
+}
+
+const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin" || user?.role === "root";
 
-  const { reports, isLoading, updateTaskReport, reviewTaskReport } = useTaskReports();
+  const {
+    reports,
+    isLoading,
+    updateTaskReport,
+    reviewTaskReport,
+    closeTaskFromReport,
+  } = useTaskReports();
 
   // Filtres
   const [searchTerm, setSearchTerm] = useState("");
@@ -273,14 +287,28 @@ const TaskReportsViewer = () => {
     }
   };
 
-  const handleApproveReport = async (report: TaskReport) => {
+  const handleGoToTask = (report: TaskReport) => {
+    const projectId = report.task?.project?.id;
+    const taskId = report.task?.id || report.task_id;
+    if (!projectId || !taskId) return;
+    setIsReportDialogOpen(false);
+    navigate(`/project/${projectId}?tab=tasks&taskId=${taskId}&from=reports`);
+  };
+
+  const handleApproveReport = async (report: TaskReport, closeTaskToo: boolean) => {
     setIsReviewing(true);
-    const ok = await reviewTaskReport(report.id, "valide");
+    const ok = await reviewTaskReport(report.id, "valide", undefined, {
+      taskId: report.task_id,
+      closeTask: closeTaskToo,
+    });
     setIsReviewing(false);
     if (ok) {
+      onUpdated?.();
       toast({
-        title: "Rapport validé",
-        description: `Le rapport ${report.reference_code || ""} porte désormais le visa de la direction.`,
+        title: closeTaskToo ? "Rapport validé & tâche clôturée" : "Rapport validé",
+        description: closeTaskToo
+          ? `Le rapport ${report.reference_code || ""} porte le visa direction et la tâche est clôturée.`
+          : `Le rapport ${report.reference_code || ""} porte désormais le visa de la direction.`,
       });
       setSelectedReport((prev) =>
         prev && prev.id === report.id
@@ -289,6 +317,12 @@ const TaskReportsViewer = () => {
               review_status: "valide",
               reviewed_at: new Date().toISOString(),
               reviewer_comment: null,
+              task: prev.task
+                ? {
+                    ...prev.task,
+                    closed_by_admin: closeTaskToo ? true : prev.task.closed_by_admin,
+                  }
+                : prev.task,
             }
           : prev
       );
@@ -296,6 +330,33 @@ const TaskReportsViewer = () => {
       toast({
         title: "Erreur",
         description: "Impossible de valider ce rapport.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleCloseTaskOnly = async (report: TaskReport) => {
+    setIsReviewing(true);
+    const ok = await closeTaskFromReport(report.task_id);
+    setIsReviewing(false);
+    if (ok) {
+      onUpdated?.();
+      toast({
+        title: "Tâche clôturée",
+        description: `La tâche « ${report.task?.title || ""} » a été clôturée.`,
+      });
+      setSelectedReport((prev) =>
+        prev && prev.id === report.id && prev.task
+          ? {
+              ...prev,
+              task: { ...prev.task, closed_by_admin: true },
+            }
+          : prev
+      );
+    } else {
+      toast({
+        title: "Erreur",
+        description: "Impossible de clôturer la tâche.",
         variant: "destructive",
       });
     }
@@ -311,9 +372,12 @@ const TaskReportsViewer = () => {
       return;
     }
     setIsReviewing(true);
-    const ok = await reviewTaskReport(report.id, "revision_demandee", revisionComment);
+    const ok = await reviewTaskReport(report.id, "revision_demandee", revisionComment, {
+      taskId: report.task_id,
+    });
     setIsReviewing(false);
     if (ok) {
+      onUpdated?.();
       toast({
         title: "Complément demandé",
         description: "Le collaborateur peut désormais réviser et resoumettre son rapport.",
@@ -325,6 +389,7 @@ const TaskReportsViewer = () => {
               review_status: "revision_demandee",
               reviewed_at: new Date().toISOString(),
               reviewer_comment: revisionComment.trim(),
+              task: prev.task ? { ...prev.task, closed_by_admin: false } : prev.task,
             }
           : prev
       );
@@ -555,12 +620,30 @@ const TaskReportsViewer = () => {
                           {variance.label}
                         </Badge>
                       )}
+                      {report.task?.closed_by_admin && (
+                        <Badge className="rounded-[4px] border border-[#DDD8CE] bg-[#EFECE6] text-[10.5px] font-medium text-[#57534E] hover:bg-[#EFECE6]">
+                          <Lock className="mr-1 h-2.5 w-2.5" />
+                          Tâche clôturée
+                        </Badge>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#6E6963]">
-                      <span className="font-medium text-[#181715]">
-                        {report.task?.project?.name}
-                      </span>
+                      {isAdmin && report.task?.project?.id ? (
+                        <button
+                          type="button"
+                          onClick={() => handleGoToTask(report)}
+                          className="inline-flex items-center gap-1 font-medium text-[#181715] underline-offset-2 transition-colors hover:text-[#C84B31] hover:underline"
+                          title="Ouvrir cette tâche dans le projet"
+                        >
+                          {report.task.project.name}
+                          <ArrowUpRight className="h-3 w-3" />
+                        </button>
+                      ) : (
+                        <span className="font-medium text-[#181715]">
+                          {report.task?.project?.name}
+                        </span>
+                      )}
                       <span className="flex items-center gap-1">
                         <User className="h-3.5 w-3.5 text-[#8E8982]" />
                         {empName}
@@ -591,6 +674,19 @@ const TaskReportsViewer = () => {
 
                   {/* Quick Actions */}
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {isAdmin && report.task?.project?.id && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleGoToTask(report)}
+                        className="h-8 rounded-[5px] border-[#D6D1C7] bg-white text-xs text-[#181715] hover:border-[#C84B31] hover:text-[#C84B31]"
+                        title="Aller directement à cette tâche dans le projet"
+                      >
+                        Voir la tâche
+                        <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
+                      </Button>
+                    )}
+
                     <Button
                       variant="outline"
                       size="sm"
@@ -741,13 +837,19 @@ const TaskReportsViewer = () => {
                           year: "numeric",
                         })}
                       </span>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <Badge className={cn("rounded-[4px] border text-[11px]", deliveryMeta.badgeClass)}>
                           {deliveryMeta.shortLabel}
                         </Badge>
                         <Badge className={cn("rounded-[4px] border text-[11px]", reviewMeta.badgeClass)}>
                           {reviewMeta.label}
                         </Badge>
+                        {selectedReport.task?.closed_by_admin && (
+                          <Badge className="rounded-[4px] border border-white/20 bg-white/10 text-[11px] text-[#F6F4EF] hover:bg-white/10">
+                            <Lock className="mr-1 h-3 w-3" />
+                            Tâche clôturée
+                          </Badge>
+                        )}
                       </div>
                     </div>
                     <DialogTitle className="pt-1 font-display text-2xl text-[#F6F4EF]">
@@ -954,26 +1056,65 @@ const TaskReportsViewer = () => {
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
                           <p className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#181715]">
-                            Visa & Validation direction
+                            Visa & Clôture direction
                           </p>
                           <p className="text-xs text-[#6E6963]">
                             {selectedReport.review_status === "valide"
-                              ? `Validé${selectedReport.reviewed_at ? ` le ${new Date(selectedReport.reviewed_at).toLocaleDateString("fr-FR")}` : ""} — le visa apparaît sur les exports PDF et Word.`
-                              : "Approuvez ce rapport ou demandez un complément au collaborateur."}
+                              ? `Validé${selectedReport.reviewed_at ? ` le ${new Date(selectedReport.reviewed_at).toLocaleDateString("fr-FR")}` : ""} — ${selectedReport.task?.closed_by_admin ? "tâche clôturée et visa apposé sur les exports." : "visa apposé ; vous pouvez aussi clôturer la tâche ici."}`
+                              : "Validez ce rapport (et clôturez la tâche en un clic) ou demandez un complément."}
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                           {selectedReport.review_status !== "valide" && (
-                            <Button
-                              size="sm"
-                              disabled={isReviewing}
-                              onClick={() => handleApproveReport(selectedReport)}
-                              className="h-8 rounded-[5px] bg-[#1E5641] text-xs font-medium text-[#F6F4EF] hover:bg-[#174332]"
-                            >
-                              <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
-                              Valider le rapport
-                            </Button>
+                            <>
+                              {!selectedReport.task?.closed_by_admin ? (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    disabled={isReviewing}
+                                    onClick={() => handleApproveReport(selectedReport, true)}
+                                    className="h-8 rounded-[5px] bg-[#1E5641] text-xs font-medium text-[#F6F4EF] hover:bg-[#174332]"
+                                  >
+                                    <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                                    Valider & clôturer la tâche
+                                  </Button>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={isReviewing}
+                                    onClick={() => handleApproveReport(selectedReport, false)}
+                                    className="h-8 rounded-[5px] border-[#CBE1D5] bg-white text-xs text-[#1E5641] hover:bg-[#EAF3EE]"
+                                  >
+                                    Valider le rapport seul
+                                  </Button>
+                                </>
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  disabled={isReviewing}
+                                  onClick={() => handleApproveReport(selectedReport, false)}
+                                  className="h-8 rounded-[5px] bg-[#1E5641] text-xs font-medium text-[#F6F4EF] hover:bg-[#174332]"
+                                >
+                                  <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                                  Valider le rapport
+                                </Button>
+                              )}
+                            </>
                           )}
+
+                          {selectedReport.review_status === "valide" &&
+                            !selectedReport.task?.closed_by_admin && (
+                              <Button
+                                size="sm"
+                                disabled={isReviewing}
+                                onClick={() => handleCloseTaskOnly(selectedReport)}
+                                className="h-8 rounded-[5px] bg-[#181715] text-xs font-medium text-[#F6F4EF] hover:bg-[#C84B31]"
+                              >
+                                <Lock className="mr-1.5 h-3.5 w-3.5" />
+                                Clôturer la tâche
+                              </Button>
+                            )}
+
                           <Button
                             variant="outline"
                             size="sm"
@@ -1019,27 +1160,42 @@ const TaskReportsViewer = () => {
                     </div>
                   )}
 
-                  {/* Barre d'export bas de modale */}
-                  <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#EFECE6] pt-4">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleExportDocx(selectedReport)}
-                      disabled={exportingKey === `docx_${selectedReport.id}`}
-                      className="rounded-[5px] border-[#D6D1C7] text-xs"
-                    >
-                      <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
-                      Exporter Word (.docx)
-                    </Button>
-                    <Button
-                      size="sm"
-                      onClick={() => handleExportPdf(selectedReport)}
-                      disabled={exportingKey === `pdf_${selectedReport.id}`}
-                      className="rounded-[5px] bg-[#181715] text-xs text-[#F6F4EF] hover:bg-[#C84B31]"
-                    >
-                      <Download className="mr-1.5 h-3.5 w-3.5" />
-                      Exporter PDF entreprise
-                    </Button>
+                  {/* Barre d'export & accès tâche bas de modale */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EFECE6] pt-4">
+                    <div>
+                      {isAdmin && selectedReport.task?.project?.id && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleGoToTask(selectedReport)}
+                          className="rounded-[5px] border-[#D6D1C7] text-xs text-[#181715] hover:border-[#C84B31] hover:text-[#C84B31]"
+                        >
+                          Ouvrir la tâche dans le projet
+                          <ArrowUpRight className="ml-1.5 h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleExportDocx(selectedReport)}
+                        disabled={exportingKey === `docx_${selectedReport.id}`}
+                        className="rounded-[5px] border-[#D6D1C7] text-xs"
+                      >
+                        <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
+                        Exporter Word (.docx)
+                      </Button>
+                      <Button
+                        size="sm"
+                        onClick={() => handleExportPdf(selectedReport)}
+                        disabled={exportingKey === `pdf_${selectedReport.id}`}
+                        className="rounded-[5px] bg-[#181715] text-xs text-[#F6F4EF] hover:bg-[#C84B31]"
+                      >
+                        <Download className="mr-1.5 h-3.5 w-3.5" />
+                        Exporter PDF entreprise
+                      </Button>
+                    </div>
                   </div>
                 </div>
               </div>

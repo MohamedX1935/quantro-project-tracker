@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { notifyStatsChanged } from '@/hooks/useAdminStats';
 
 export interface ExtensionRequest {
   id: string;
@@ -14,8 +15,10 @@ export interface ExtensionRequest {
   created_at: string;
   updated_at: string;
   task?: {
+    id?: string;
     title: string;
     project: {
+      id?: string;
       name: string;
     };
   };
@@ -42,8 +45,10 @@ export const useExtensionRequests = () => {
         .select(`
           *,
           project_tasks!extension_requests_task_id_fkey (
+            id,
             title,
             projects!project_tasks_project_id_fkey (
+              id,
               name,
               created_by
             )
@@ -75,7 +80,7 @@ export const useExtensionRequests = () => {
       const employeeIds = [...new Set(scopedRequestsData.map(req => req.employee_id))];
       let employeesData: any[] = [];
 
-      if (employeeIds.length > 0 && user?.role === 'admin') {
+      if (employeeIds.length > 0 && (user?.role === 'admin' || user?.role === 'root')) {
         const { data: employees, error: employeesError } = await supabase
           .from('app_users')
           .select('id, first_name, last_name, username')
@@ -95,8 +100,10 @@ export const useExtensionRequests = () => {
         return {
           ...request,
           task: {
+            id: request.project_tasks?.id || request.task_id,
             title: request.project_tasks?.title || 'Tâche non trouvée',
             project: {
+              id: request.project_tasks?.projects?.id || '',
               name: request.project_tasks?.projects?.name || 'Projet non défini'
             }
           },
@@ -141,6 +148,7 @@ export const useExtensionRequests = () => {
       }
 
       await fetchExtensionRequests();
+      notifyStatsChanged();
       return true;
     } catch (error) {
       console.error('Error creating extension request:', error);
@@ -178,6 +186,7 @@ export const useExtensionRequests = () => {
       }
 
       await fetchExtensionRequests();
+      notifyStatsChanged();
       return true;
     } catch (error) {
       console.error('Error updating extension request:', error);

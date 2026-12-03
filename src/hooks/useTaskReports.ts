@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { notifyStatsChanged } from '@/hooks/useAdminStats';
 import type { Json } from '@/integrations/supabase/types';
 import {
   buildExecutiveSummary,
@@ -37,6 +38,8 @@ export interface TaskReport {
   task?: {
     id: string;
     title: string;
+    status: string | null;
+    closed_by_admin: boolean;
     deadline: string | null;
     project: {
       id: string;
@@ -94,6 +97,8 @@ export const useTaskReports = () => {
           project_tasks!task_reports_task_id_fkey (
             id,
             title,
+            status,
+            closed_by_admin,
             deadline,
             projects!project_tasks_project_id_fkey (
               id,
@@ -172,6 +177,8 @@ export const useTaskReports = () => {
           task: {
             id: row.project_tasks?.id || row.task_id,
             title: row.project_tasks?.title || 'Tâche non spécifiée',
+            status: row.project_tasks?.status ?? null,
+            closed_by_admin: Boolean(row.project_tasks?.closed_by_admin),
             deadline: row.project_tasks?.deadline ?? null,
             project: {
               id: row.project_tasks?.projects?.id || '',
@@ -265,6 +272,7 @@ export const useTaskReports = () => {
     }
 
     await fetchTaskReports();
+    notifyStatsChanged();
     return data;
   };
 
@@ -321,23 +329,27 @@ export const useTaskReports = () => {
     }
 
     await fetchTaskReports();
+    notifyStatsChanged();
     return data;
   };
 
   const reviewTaskReport = async (
     reportId: string,
     status: 'valide' | 'revision_demandee',
-    comment?: string
+    comment?: string,
+    options?: { taskId?: string; closeTask?: boolean }
   ): Promise<boolean> => {
     if (!user) return false;
+
+    const now = new Date().toISOString();
 
     const { error: reviewError } = await supabase
       .from('task_reports')
       .update({
         review_status: status,
         reviewed_by: user.id,
-        reviewed_at: new Date().toISOString(),
-        reviewer_comment: comment?.trim() || null,
+        reviewed_at: now,
+        reviewer_comment: status === 'valide' ? null : comment?.trim() || null,
       })
       .eq('id', reportId);
 
@@ -346,7 +358,58 @@ export const useTaskReports = () => {
       return false;
     }
 
+    // Synchroniser la clôture de la tâche associée si demandé ou en cas de demande de complément
+    if (options?.taskId) {
+      if (status === 'valide' && options.closeTask) {
+        const { error: closeError } = await supabase
+          .from('project_tasks')
+          .update({
+            closed_by_admin: true,
+            updated_at: now,
+          })
+          .eq('id', options.taskId);
+
+        if (closeError) {
+          console.error('Error closing task alongside report validation:', closeError);
+        }
+      } else if (status === 'revision_demandee') {
+        const { error: reopenError } = await supabase
+          .from('project_tasks')
+          .update({
+            closed_by_admin: false,
+            updated_at: now,
+          })
+          .eq('id', options.taskId);
+
+        if (reopenError) {
+          console.error('Error reopening task on revision request:', reopenError);
+        }
+      }
+    }
+
     await fetchTaskReports();
+    notifyStatsChanged();
+    return true;
+  };
+
+  const closeTaskFromReport = async (taskId: string): Promise<boolean> => {
+    if (!user) return false;
+
+    const { error: closeError } = await supabase
+      .from('project_tasks')
+      .update({
+        closed_by_admin: true,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', taskId);
+
+    if (closeError) {
+      console.error('Error closing task:', closeError);
+      return false;
+    }
+
+    await fetchTaskReports();
+    notifyStatsChanged();
     return true;
   };
 
@@ -363,6 +426,7 @@ export const useTaskReports = () => {
     createTaskReport,
     updateTaskReport,
     reviewTaskReport,
+    closeTaskFromReport,
     refreshReports: fetchTaskReports,
   };
 };

@@ -1,15 +1,21 @@
 
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { Clock, Calendar, User, CheckCircle, XCircle, MessageSquare } from "lucide-react";
+import { Clock, Calendar, CheckCircle, XCircle, MessageSquare, ArrowUpRight } from "lucide-react";
 import { useExtensionRequests } from "@/hooks/useExtensionRequests";
 import { toast } from "@/hooks/use-toast";
 
-const ExtensionRequestsManager = () => {
+interface ExtensionRequestsManagerProps {
+  onUpdated?: () => void;
+}
+
+const ExtensionRequestsManager = ({ onUpdated }: ExtensionRequestsManagerProps) => {
+  const navigate = useNavigate();
   const { requests, updateExtensionRequest } = useExtensionRequests();
   const [selectedRequest, setSelectedRequest] = useState<any>(null);
   const [isResponseDialogOpen, setIsResponseDialogOpen] = useState(false);
@@ -19,6 +25,7 @@ const ExtensionRequestsManager = () => {
     try {
       const success = await updateExtensionRequest(requestId, 'Approuvée', 'Demande de prolongation approuvée.');
       if (success) {
+        onUpdated?.();
         toast({
           title: "Demande approuvée",
           description: "La demande de prolongation a été approuvée et la deadline mise à jour.",
@@ -51,6 +58,7 @@ const ExtensionRequestsManager = () => {
     try {
       const success = await updateExtensionRequest(selectedRequest.id, 'Rejetée', adminResponse);
       if (success) {
+        onUpdated?.();
         toast({
           title: "Demande rejetée",
           description: "La demande a été rejetée avec une réponse explicative.",
@@ -99,13 +107,30 @@ const ExtensionRequestsManager = () => {
                 <div key={request.id} className="p-4 bg-slate-50/50 rounded-lg border border-slate-200">
                   <div className="flex items-start justify-between mb-3">
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-2">
-                        <h4 className="font-medium text-slate-900">
-                          {request.task?.title || 'Tâche non trouvée'}
-                        </h4>
-                        <Badge className={`text-xs ${getStatusColor(request.status)}`}>
-                          {request.status}
-                        </Badge>
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                        <div className="flex items-center gap-2">
+                          <h4 className="font-medium text-slate-900">
+                            {request.task?.title || 'Tâche non trouvée'}
+                          </h4>
+                          <Badge className={`text-xs ${getStatusColor(request.status)}`}>
+                            {request.status}
+                          </Badge>
+                        </div>
+                        {request.task?.project?.id && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              navigate(
+                                `/project/${request.task?.project?.id}?tab=tasks&taskId=${request.task_id}&from=extensions`
+                              )
+                            }
+                            className="h-7 rounded-[5px] border-[#D6D1C7] bg-white px-2.5 text-xs text-[#181715] hover:border-[#C84B31] hover:text-[#C84B31]"
+                          >
+                            Voir la tâche
+                            <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
+                          </Button>
+                        )}
                       </div>
                       
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-3">

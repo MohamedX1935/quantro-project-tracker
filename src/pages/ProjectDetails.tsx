@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -60,11 +60,13 @@ const ProjectDetails = () => {
     );
   };
   const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null);
+  const lastFocusedTaskRef = useRef<string | null>(null);
   const { users, user } = useAuth();
   const { projects, updateProject, isLoading: projectsLoading } = useProjects();
 
-  // Vérifier s'il y a un taskId dans l'URL
+  // Vérifier s'il y a un taskId ou une origine (from=reports|extensions) dans l'URL
   const taskIdFromUrl = searchParams.get('taskId');
+  const fromParam = searchParams.get('from');
 
   const project = projects.find(p => p.id === projectId);
 
@@ -81,17 +83,25 @@ const ProjectDetails = () => {
     }
   }, [projectId]);
 
-  // Gérer l'ouverture automatique de l'onglet des tâches et la mise en évidence
+  // Gérer l'ouverture automatique de l'onglet des tâches, le défilement et la mise en évidence
   useEffect(() => {
-    if (taskIdFromUrl && projectTasks.length > 0) {
+    if (
+      taskIdFromUrl &&
+      projectTasks.length > 0 &&
+      lastFocusedTaskRef.current !== taskIdFromUrl
+    ) {
       const taskExists = projectTasks.find(task => task.id === taskIdFromUrl);
       if (taskExists) {
+        lastFocusedTaskRef.current = taskIdFromUrl;
         setActiveTab("tasks");
         setHighlightedTaskId(taskIdFromUrl);
-        // Retirer la mise en évidence après 3 secondes
+        setTimeout(() => {
+          const el = document.getElementById(`task-card-${taskIdFromUrl}`);
+          el?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, 120);
         setTimeout(() => {
           setHighlightedTaskId(null);
-        }, 3000);
+        }, 3500);
       }
     }
   }, [taskIdFromUrl, projectTasks]);
@@ -466,7 +476,25 @@ const ProjectDetails = () => {
     );
   };
 
+  const handleTaskReopened = (taskId: string) => {
+    setProjectTasks(prev =>
+      prev.map(task =>
+        task.id === taskId
+          ? { ...task, closed_by_admin: false, updated_at: new Date().toISOString() }
+          : task
+      )
+    );
+  };
+
   const handleGoBack = () => {
+    if (fromParam === 'reports') {
+      navigate('/?tab=reports');
+      return;
+    }
+    if (fromParam === 'extensions') {
+      navigate('/?tab=extensions');
+      return;
+    }
     navigate('/?tab=projects');
   };
 
@@ -539,7 +567,11 @@ const ProjectDetails = () => {
                 className="h-8 rounded-[5px] border-[#DDD8CE] bg-white px-3 text-xs font-medium text-[#181715] hover:bg-[#EFECE6]"
               >
                 <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
-                Retour
+                {fromParam === 'reports'
+                  ? 'Retour aux rapports'
+                  : fromParam === 'extensions'
+                  ? 'Retour aux prolongations'
+                  : 'Retour'}
               </Button>
               <div className="min-w-0 border-l border-[#DDD8CE] pl-3">
                 <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8E8982]">
@@ -781,6 +813,7 @@ const ProjectDetails = () => {
                 return (
                 <Card
                   key={task.id}
+                  id={`task-card-${task.id}`}
                   className={`rounded-[6px] border shadow-none transition-colors ${
                     highlightedTaskId === task.id
                       ? 'border-[#C84B31] bg-white ring-1 ring-[#C84B31]'
@@ -850,6 +883,7 @@ const ProjectDetails = () => {
                           task={task}
                           onTaskDeleted={handleTaskDeleted}
                           onTaskClosed={handleTaskClosed}
+                          onTaskReopened={handleTaskReopened}
                         />
                       </div>
                     </div>

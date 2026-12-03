@@ -49,7 +49,7 @@ const SECTION_META: Record<string, { title: string; subtitle: string }> = {
   },
   reports: {
     title: "Rapports d’intervention",
-    subtitle: "Comptes rendus de fin de tâche, pièces jointes et exports Word",
+    subtitle: "Comptes rendus de fin de tâche, validations, pièces jointes et exports PDF / Word",
   },
   users: {
     title: "Utilisateurs",
@@ -171,7 +171,12 @@ const Index = () => {
       icon: Clock,
       badge: stats.pendingExtensionRequests,
     },
-    { id: "reports", label: "Rapports", icon: FileText },
+    {
+      id: "reports",
+      label: "Rapports",
+      icon: FileText,
+      badge: stats.pendingReports,
+    },
   ];
 
   if (user.role === "root") {
@@ -404,8 +409,8 @@ const Index = () => {
       {activeTab === "projects" && <ProjectsOverview />}
       {activeTab === "planning" && <WeeklyPlanning />}
       {activeTab === "team" && <TeamDashboard />}
-      {activeTab === "extensions" && <ExtensionRequestsManager />}
-      {activeTab === "reports" && <TaskReportsViewer />}
+      {activeTab === "extensions" && <ExtensionRequestsManager onUpdated={refreshStats} />}
+      {activeTab === "reports" && <TaskReportsViewer onUpdated={refreshStats} />}
       {activeTab === "users" && user.role === "root" && <UserManagement />}
     </AppShell>
   );
