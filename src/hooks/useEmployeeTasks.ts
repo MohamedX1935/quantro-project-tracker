@@ -17,6 +17,7 @@ export interface EmployeeTask {
   closed_by_admin: boolean | null;
   project?: {
     name: string;
+    location?: string | null;
   };
   assigned_by_user?: {
     first_name: string | null;
@@ -44,7 +45,8 @@ export const useEmployeeTasks = () => {
         .select(`
           *,
           projects (
-            name
+            name,
+            location
           ),
           assigned_by_user:app_users!assigned_by (
             first_name,

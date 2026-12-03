@@ -1,621 +1,1081 @@
-
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { FileText, Download, Eye, Calendar, Image } from "lucide-react";
-import { useTaskReports } from "@/hooks/useTaskReports";
-import { toast } from "@/hooks/use-toast";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  FileText,
+  Clock,
+  MapPin,
+  User,
+  Calendar,
+  Eye,
+  Download,
+  Image as ImageIcon,
+  Search,
+  CheckCircle2,
+  MessageSquareWarning,
+  FileSpreadsheet,
+  FolderArchive,
+  Pencil,
+  Check,
+  Loader2,
+  RotateCcw,
+} from "lucide-react";
+import { useTaskReports, type TaskReport, type CreateReportInput } from "@/hooks/useTaskReports";
+import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
+import { toast } from "@/hooks/use-toast";
+import TaskReportDialog from "@/components/TaskReportDialog";
+import {
+  buildExecutiveSummary,
+  computeScheduleVariance,
+  DELIVERY_META,
+  formatQualityLabel,
+  formatTimeSpent,
+  isImageAttachment,
+  REVIEW_META,
+} from "@/lib/reportFormatters";
+import {
+  exportConsolidatedProjectPdf,
+  exportReportToDocx,
+  exportReportToPdf,
+} from "@/lib/reportExporters";
+import { cn } from "@/lib/utils";
+
+const formatPerson = (
+  p?: { first_name: string | null; last_name: string | null; username: string } | null
+) => {
+  if (!p) return "Non identifié";
+  const full = `${p.first_name || ""} ${p.last_name || ""}`.trim();
+  return full || p.username;
+};
 
 const TaskReportsViewer = () => {
-  const [selectedReport, setSelectedReport] = useState<any>(null);
-  const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
-  const [selectedImage, setSelectedImage] = useState<string | null>(null);
-  const [isImageDialogOpen, setIsImageDialogOpen] = useState(false);
-  const { reports, isLoading } = useTaskReports();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin" || user?.role === "root";
 
-  const handleViewReport = (report: any) => {
+  const { reports, isLoading, updateTaskReport, reviewTaskReport } = useTaskReports();
+
+  // Filtres
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedProjectId, setSelectedProjectId] = useState("ALL");
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState("ALL");
+  const [selectedReviewStatus, setSelectedReviewStatus] = useState("ALL");
+
+  // Modales
+  const [selectedReport, setSelectedReport] = useState<TaskReport | null>(null);
+  const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
+  const [revisingReport, setRevisingReport] = useState<TaskReport | null>(null);
+  const [selectedImage, setSelectedImage] = useState<{ url: string; caption: string } | null>(null);
+
+  // Validation admin
+  const [showRevisionInput, setShowRevisionInput] = useState(false);
+  const [revisionComment, setRevisionComment] = useState("");
+  const [isReviewing, setIsReviewing] = useState(false);
+
+  // Export states
+  const [exportingKey, setExportingKey] = useState<string | null>(null);
+
+  // Options de filtres extraites des rapports
+  const projectOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const r of reports) {
+      if (r.task?.project?.id) map.set(r.task.project.id, r.task.project.name);
+    }
+    return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1], "fr"));
+  }, [reports]);
+
+  const employeeOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const r of reports) {
+      if (r.employee_id && r.employee) {
+        map.set(r.employee_id, formatPerson(r.employee));
+      }
+    }
+    return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1], "fr"));
+  }, [reports]);
+
+  const filteredReports = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return reports.filter((r) => {
+      if (selectedProjectId !== "ALL" && r.task?.project?.id !== selectedProjectId) {
+        return false;
+      }
+      if (selectedEmployeeId !== "ALL" && r.employee_id !== selectedEmployeeId) {
+        return false;
+      }
+      if (selectedReviewStatus !== "ALL" && r.review_status !== selectedReviewStatus) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        (r.reference_code?.toLowerCase().includes(q) ?? false) ||
+        (r.task?.title.toLowerCase().includes(q) ?? false) ||
+        (r.task?.project?.name.toLowerCase().includes(q) ?? false) ||
+        formatPerson(r.employee).toLowerCase().includes(q) ||
+        r.summary.toLowerCase().includes(q)
+      );
+    });
+  }, [reports, searchTerm, selectedProjectId, selectedEmployeeId, selectedReviewStatus]);
+
+  // KPIs
+  const totalHours = useMemo(
+    () => filteredReports.reduce((acc, r) => acc + (Number(r.time_spent) || 0), 0),
+    [filteredReports]
+  );
+  const validatedCount = useMemo(
+    () => filteredReports.filter((r) => r.review_status === "valide").length,
+    [filteredReports]
+  );
+  const pendingReviewCount = useMemo(
+    () => filteredReports.filter((r) => r.review_status === "en_attente").length,
+    [filteredReports]
+  );
+
+  const activeFiltersCount = [
+    selectedProjectId !== "ALL",
+    selectedEmployeeId !== "ALL",
+    selectedReviewStatus !== "ALL",
+    searchTerm.trim() !== "",
+  ].filter(Boolean).length;
+
+  const clearFilters = () => {
+    setSelectedProjectId("ALL");
+    setSelectedEmployeeId("ALL");
+    setSelectedReviewStatus("ALL");
+    setSearchTerm("");
+  };
+
+  const handleOpenReport = (report: TaskReport) => {
     setSelectedReport(report);
+    setShowRevisionInput(false);
+    setRevisionComment("");
     setIsReportDialogOpen(true);
   };
 
-  const handleDownloadFile = async (filePath: string, fileName: string) => {
+  const handleExportPdf = async (report: TaskReport) => {
+    const key = `pdf_${report.id}`;
+    setExportingKey(key);
+    try {
+      const fileName = await exportReportToPdf(report);
+      toast({
+        title: "Export PDF réussi",
+        description: `Fichier ${fileName} téléchargé.`,
+      });
+    } catch (err) {
+      console.error("Erreur export PDF:", err);
+      toast({
+        title: "Erreur d'export PDF",
+        description: "Impossible de générer le PDF.",
+        variant: "destructive",
+      });
+    } finally {
+      setExportingKey(null);
+    }
+  };
+
+  const handleExportDocx = async (report: TaskReport) => {
+    const key = `docx_${report.id}`;
+    setExportingKey(key);
+    try {
+      const fileName = await exportReportToDocx(report);
+      toast({
+        title: "Export Word réussi",
+        description: `Fichier ${fileName} téléchargé.`,
+      });
+    } catch (err) {
+      console.error("Erreur export Word:", err);
+      toast({
+        title: "Erreur d'export Word",
+        description: "Impossible de générer le document Word.",
+        variant: "destructive",
+      });
+    } finally {
+      setExportingKey(null);
+    }
+  };
+
+  const handleExportConsolidatedProject = async () => {
+    if (selectedProjectId === "ALL" || filteredReports.length === 0) return;
+    const projName =
+      projectOptions.find(([id]) => id === selectedProjectId)?.[1] || "Projet";
+    setExportingKey("consolidated");
+    try {
+      const fileName = await exportConsolidatedProjectPdf(projName, filteredReports);
+      toast({
+        title: "Dossier projet généré",
+        description: `${fileName} (${filteredReports.length} rapport(s) consolidé(s)).`,
+      });
+    } catch (err) {
+      console.error("Erreur export dossier projet:", err);
+      toast({
+        title: "Erreur",
+        description: "Impossible de générer le dossier consolidé.",
+        variant: "destructive",
+      });
+    } finally {
+      setExportingKey(null);
+    }
+  };
+
+  const handleDownloadAttachment = async (filePath: string, fileName: string) => {
     try {
       const { data, error } = await supabase.storage
-        .from('task-reports')
+        .from("task-reports")
         .download(filePath);
-
-      if (error) {
-        console.error('Erreur téléchargement:', error);
-        toast({
-          title: "Erreur",
-          description: "Impossible de télécharger le fichier.",
-          variant: "destructive",
-        });
-        return;
-      }
-
-      // Créer l'URL de téléchargement
+      if (error || !data) throw error ?? new Error("Téléchargement impossible");
       const url = URL.createObjectURL(data);
-      const a = document.createElement('a');
+      const a = document.createElement("a");
       a.href = url;
       a.download = fileName;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-
-      toast({
-        title: "Succès",
-        description: `Fichier ${fileName} téléchargé avec succès.`,
-      });
-    } catch (error) {
-      console.error('Erreur téléchargement:', error);
+    } catch {
       toast({
         title: "Erreur",
-        description: "Une erreur s'est produite lors du téléchargement.",
+        description: "Impossible de télécharger la pièce jointe.",
         variant: "destructive",
       });
     }
   };
 
-  const handleViewImage = async (filePath: string) => {
+  const handlePreviewImage = async (filePath: string, caption: string) => {
     try {
       const { data, error } = await supabase.storage
-        .from('task-reports')
+        .from("task-reports")
         .createSignedUrl(filePath, 3600);
-
-      if (error || !data?.signedUrl) {
-        throw error ?? new Error('URL signée indisponible');
-      }
-      
-      setSelectedImage(data.signedUrl);
-      setIsImageDialogOpen(true);
-    } catch (error) {
-      console.error('Erreur visualisation image:', error);
+      if (error || !data?.signedUrl) throw error ?? new Error("URL signée indisponible");
+      setSelectedImage({ url: data.signedUrl, caption });
+    } catch {
       toast({
         title: "Erreur",
-        description: "Impossible d'afficher l'image.",
+        description: "Impossible d'afficher l'aperçu de l'image.",
         variant: "destructive",
       });
     }
   };
 
-  const isImageFile = (fileName: string | undefined) => {
-    if (!fileName) return false;
-    const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp'];
-    return imageExtensions.some(ext => 
-      fileName.toLowerCase().endsWith(ext)
-    );
-  };
-
-  const generateDocxFile = async (report: any) => {
-    const taskName = report.task?.title || 'Tache_Inconnue';
-    const date = new Date(report.created_at).toISOString().split('T')[0];
-    const fileName = `rapport_${taskName.replace(/[^a-zA-Z0-9]/g, '_').toLowerCase()}_${date}.doc`;
-    
-    try {
-      // Importer la bibliothèque docx dynamiquement
-      const { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType } = await import('docx');
-      
-      // Créer les paragraphes du document
-      const paragraphs = [
-        // Titre principal
-        new Paragraph({
-          children: [
-            new TextRun({
-              text: "RAPPORT DE FIN DE TÂCHE",
-              bold: true,
-              size: 32,
-            }),
-          ],
-          heading: HeadingLevel.TITLE,
-          alignment: AlignmentType.CENTER,
-          spacing: { after: 400 },
-        }),
-        
-        // Section informations générales
-        new Paragraph({
-          children: [
-            new TextRun({
-              text: "INFORMATIONS GÉNÉRALES",
-              bold: true,
-              size: 20,
-            }),
-          ],
-          spacing: { before: 300, after: 200 },
-        }),
-        
-        new Paragraph({
-          children: [
-            new TextRun({ text: "Date d'émission : ", bold: true }),
-            new TextRun({ text: new Date().toLocaleDateString('fr-FR', { year: 'numeric', month: 'long', day: 'numeric' }) }),
-          ],
-          spacing: { after: 100 },
-        }),
-        
-        new Paragraph({
-          children: [
-            new TextRun({ text: "Tâche : ", bold: true }),
-            new TextRun({ text: report.task?.title || 'Non spécifiée' }),
-          ],
-          spacing: { after: 100 },
-        }),
-        
-        new Paragraph({
-          children: [
-            new TextRun({ text: "Projet : ", bold: true }),
-            new TextRun({ text: report.task?.project?.name || 'Non spécifié' }),
-          ],
-          spacing: { after: 100 },
-        }),
-        
-        new Paragraph({
-          children: [
-            new TextRun({ text: "Employé : ", bold: true }),
-            new TextRun({ text: report.employee ? 
-              `${report.employee.first_name || ''} ${report.employee.last_name || ''}`.trim() || report.employee.username :
-              'Employé non identifié' }),
-          ],
-          spacing: { after: 100 },
-        }),
-        
-        new Paragraph({
-          children: [
-            new TextRun({ text: "Localisation : ", bold: true }),
-            new TextRun({ text: report.location || 'Non spécifiée' }),
-          ],
-          spacing: { after: 100 },
-        }),
-        
-        new Paragraph({
-          children: [
-            new TextRun({ text: "Temps consacré : ", bold: true }),
-            new TextRun({ text: (report.time_spent !== null && report.time_spent !== undefined) ? `${report.time_spent} heures` : 'Non renseigné' }),
-          ],
-          spacing: { after: 100 },
-        }),
-        
-        new Paragraph({
-          children: [
-            new TextRun({ text: "Auto-évaluation : ", bold: true }),
-            new TextRun({ text: (report.quality_rating && report.quality_rating.trim() !== '') ? report.quality_rating : 'Non renseignée' }),
-          ],
-          spacing: { after: 300 },
-        }),
-        
-        // Section résumé
-        new Paragraph({
-          children: [
-            new TextRun({
-              text: "RÉSUMÉ DES TRAVAUX",
-              bold: true,
-              size: 20,
-            }),
-          ],
-          spacing: { before: 300, after: 200 },
-        }),
-        
-        new Paragraph({
-          children: [
-            new TextRun({ text: report.summary }),
-          ],
-          spacing: { after: 300 },
-        }),
-      ];
-      
-      // Ajouter les sections optionnelles
-      if (report.difficulties) {
-        paragraphs.push(
-          new Paragraph({
-            children: [
-              new TextRun({
-                text: "DIFFICULTÉS RENCONTRÉES",
-                bold: true,
-                size: 20,
-              }),
-            ],
-            spacing: { before: 300, after: 200 },
-          }),
-          new Paragraph({
-            children: [
-              new TextRun({ text: report.difficulties }),
-            ],
-            spacing: { after: 300 },
-          })
-        );
-      }
-      
-      if (report.solutions) {
-        paragraphs.push(
-          new Paragraph({
-            children: [
-              new TextRun({
-                text: "SOLUTIONS APPORTÉES",
-                bold: true,
-                size: 20,
-              }),
-            ],
-            spacing: { before: 300, after: 200 },
-          }),
-          new Paragraph({
-            children: [
-              new TextRun({ text: report.solutions }),
-            ],
-            spacing: { after: 300 },
-          })
-        );
-      }
-      
-      if (report.recommendations) {
-        paragraphs.push(
-          new Paragraph({
-            children: [
-              new TextRun({
-                text: "RECOMMANDATIONS",
-                bold: true,
-                size: 20,
-              }),
-            ],
-            spacing: { before: 300, after: 200 },
-          }),
-          new Paragraph({
-            children: [
-              new TextRun({ text: report.recommendations }),
-            ],
-            spacing: { after: 300 },
-          })
-        );
-      }
-      
-      // Ajouter les fichiers joints s'il y en a
-      if (report.attachments && report.attachments.length > 0) {
-        paragraphs.push(
-          new Paragraph({
-            children: [
-              new TextRun({
-                text: "FICHIERS JOINTS",
-                bold: true,
-                size: 20,
-              }),
-            ],
-            spacing: { before: 300, after: 200 },
-          })
-        );
-        
-        report.attachments.forEach((attachment: any) => {
-          paragraphs.push(
-            new Paragraph({
-              children: [
-                new TextRun({ text: `• ${attachment.name || attachment}` }),
-              ],
-              spacing: { after: 100 },
-            })
-          );
-        });
-        
-        paragraphs.push(
-          new Paragraph({
-            children: [
-              new TextRun({ text: "" }),
-            ],
-            spacing: { after: 200 },
-          })
-        );
-      }
-      
-      
-      // Pied de page
-      paragraphs.push(
-        new Paragraph({
-          children: [
-            new TextRun({
-              text: `Document généré automatiquement le ${new Date().toLocaleString('fr-FR')}`,
-              italics: true,
-              size: 18,
-            }),
-          ],
-          alignment: AlignmentType.CENTER,
-          spacing: { before: 400 },
-        })
+  const handleApproveReport = async (report: TaskReport) => {
+    setIsReviewing(true);
+    const ok = await reviewTaskReport(report.id, "valide");
+    setIsReviewing(false);
+    if (ok) {
+      toast({
+        title: "Rapport validé",
+        description: `Le rapport ${report.reference_code || ""} porte désormais le visa de la direction.`,
+      });
+      setSelectedReport((prev) =>
+        prev && prev.id === report.id
+          ? {
+              ...prev,
+              review_status: "valide",
+              reviewed_at: new Date().toISOString(),
+              reviewer_comment: null,
+            }
+          : prev
       );
-      
-      // Créer le document
-      const doc = new Document({
-        sections: [
-          {
-            children: paragraphs,
-          },
-        ],
-      });
-      
-      // Générer le blob
-      const blob = await Packer.toBlob(doc);
-      
-      // Télécharger le fichier
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      
-      return fileName;
-    } catch (error) {
-      console.error('Error generating DOCX:', error);
-      
-      // Fallback vers un fichier RTF qui est compatible avec Word
-      const rtfContent = `{\\rtf1\\ansi\\deff0 {\\fonttbl {\\f0 Times New Roman;}}
-\\f0\\fs24 
-{\\b\\fs32\\qc RAPPORT DE FIN DE TÂCHE\\par}
-\\par
-{\\b\\fs28 INFORMATIONS GÉNÉRALES\\par}
-\\par
-{\\b Tâche :} ${report.task?.title || 'Non défini'}\\par
-{\\b Projet :} ${report.task?.project?.name || 'Non défini'}\\par
-{\\b Employé :} ${report.employee ? 
-  `${report.employee.first_name || ''} ${report.employee.last_name || ''}`.trim() || report.employee.username :
-  'Employé non identifié'}\\par
-{\\b Date :} ${new Date(report.created_at).toLocaleDateString('fr-FR')}\\par
-{\\b Localisation :} ${report.location || 'Non spécifiée'}\\par
-{\\b Temps passé :} ${report.time_spent ? `${report.time_spent} heures` : 'Non renseigné'}\\par
-{\\b Qualité :} ${(report.quality_rating && report.quality_rating.trim() !== '') ? report.quality_rating : 'Non évaluée'}\\par
-\\par
-{\\b\\fs28 RÉSUMÉ DES TRAVAUX EFFECTUÉS\\par}
-\\par
-${report.summary.replace(/\n/g, '\\par ')}\\par
-\\par
-${report.difficulties ? `{\\b\\fs28 DIFFICULTÉS RENCONTRÉES\\par}
-\\par
-${report.difficulties.replace(/\n/g, '\\par ')}\\par
-\\par` : ''}
-${report.solutions ? `{\\b\\fs28 SOLUTIONS MISES EN ŒUVRE\\par}
-\\par
-${report.solutions.replace(/\n/g, '\\par ')}\\par
-\\par` : ''}
-${report.recommendations ? `{\\b\\fs28 RECOMMANDATIONS\\par}
-\\par
-${report.recommendations.replace(/\n/g, '\\par ')}\\par
-\\par` : ''}
-${report.attachments && report.attachments.length > 0 ? `{\\b\\fs28 FICHIERS JOINTS\\par}
-\\par
-${report.attachments.map((attachment: any) => `• ${attachment.name || attachment}`).join('\\par ')}\\par
-\\par` : ''}
-{\\i\\qc Document généré automatiquement le ${new Date().toLocaleString('fr-FR')}\\par}
-}`;
-      
-      const blob = new Blob([rtfContent], { type: 'application/rtf' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName.replace('.docx', '.rtf');
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      
-      return fileName.replace('.docx', '.rtf');
-    }
-  };
-
-  const handleDownloadReport = async (report: any) => {
-    try {
-      const fileName = await generateDocxFile(report);
-      
+    } else {
       toast({
-        title: "Téléchargement réussi",
-        description: `Le rapport ${fileName} a été téléchargé avec succès.`,
-      });
-    } catch (error) {
-      console.error('Error downloading report:', error);
-      toast({
-        title: "Erreur de téléchargement",
-        description: "Impossible de télécharger le rapport. Veuillez réessayer.",
+        title: "Erreur",
+        description: "Impossible de valider ce rapport.",
         variant: "destructive",
       });
     }
+  };
+
+  const handleRequestRevision = async (report: TaskReport) => {
+    if (!revisionComment.trim()) {
+      toast({
+        title: "Commentaire requis",
+        description: "Indiquez au collaborateur ce qu'il doit compléter.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setIsReviewing(true);
+    const ok = await reviewTaskReport(report.id, "revision_demandee", revisionComment);
+    setIsReviewing(false);
+    if (ok) {
+      toast({
+        title: "Complément demandé",
+        description: "Le collaborateur peut désormais réviser et resoumettre son rapport.",
+      });
+      setSelectedReport((prev) =>
+        prev && prev.id === report.id
+          ? {
+              ...prev,
+              review_status: "revision_demandee",
+              reviewed_at: new Date().toISOString(),
+              reviewer_comment: revisionComment.trim(),
+            }
+          : prev
+      );
+      setShowRevisionInput(false);
+      setRevisionComment("");
+    }
+  };
+
+  const handleResubmitRevision = async (
+    payload: CreateReportInput,
+    existingReportId?: string
+  ) => {
+    if (!existingReportId) return;
+    await updateTaskReport(existingReportId, payload);
+    toast({
+      title: "Rapport mis à jour",
+      description: "Vos compléments ont été soumis pour une nouvelle validation.",
+    });
+    setRevisingReport(null);
   };
 
   if (isLoading) {
-    return <div className="flex justify-center p-8">Chargement des rapports...</div>;
+    return (
+      <div className="flex justify-center py-12 font-mono text-xs uppercase tracking-[0.14em] text-[#6E6963]">
+        Chargement des rapports...
+      </div>
+    );
   }
 
   return (
     <div className="space-y-6">
-      <Card className="rounded-[6px] border border-[#DDD8CE] bg-white shadow-none">
-        <CardHeader>
-          <CardTitle className="text-lg font-semibold text-slate-900 flex items-center">
-            <FileText className="w-5 h-5 mr-2" />
-            Mes Rapports de Tâches ({reports.length})
-          </CardTitle>
-        </CardHeader>
-        
-        <CardContent>
-          {reports.length > 0 ? (
-            <div className="space-y-4">
-              {reports.map((report) => (
-                <div key={report.id} className="p-4 bg-slate-50/50 rounded-lg border border-slate-200">
-                  <div className="flex items-start justify-between mb-3">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-2">
-                        <h4 className="font-medium text-slate-900">{report.task?.title || 'Titre non disponible'}</h4>
-                        <Badge className="text-xs bg-blue-100 text-blue-800">
-                          Rapport généré
+      {/* KPI Strip */}
+      <section className="overflow-hidden rounded-[6px] border border-[#DDD8CE] bg-white">
+        <div className="grid grid-cols-2 divide-y divide-[#E7E3DB] md:grid-cols-4 md:divide-x md:divide-y-0">
+          <div className="p-5">
+            <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#6E6963]">
+              Rapports affichés
+            </p>
+            <p className="mt-2 font-mono-num text-3xl font-semibold text-[#181715]">
+              {filteredReports.length}
+            </p>
+            <p className="mt-0.5 text-xs text-[#8E8982]">sur {reports.length} au total</p>
+          </div>
+
+          <div className="p-5">
+            <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#6E6963]">
+              Heures cumulées
+            </p>
+            <p className="mt-2 font-mono-num text-3xl font-semibold text-[#181715]">
+              {totalHours.toFixed(1)}h
+            </p>
+            <p className="mt-0.5 text-xs text-[#8E8982]">Temps déclaré</p>
+          </div>
+
+          <div className="p-5">
+            <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#6E6963]">
+              Validés
+            </p>
+            <p className="mt-2 font-mono-num text-3xl font-semibold text-[#1E5641]">
+              {validatedCount}
+            </p>
+            <p className="mt-0.5 text-xs text-[#8E8982]">Visa direction apposé</p>
+          </div>
+
+          <div className="p-5">
+            <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#6E6963]">
+              En attente
+            </p>
+            <p className="mt-2 font-mono-num text-3xl font-semibold text-[#C84B31]">
+              {pendingReviewCount}
+            </p>
+            <p className="mt-0.5 text-xs text-[#8E8982]">À vérifier</p>
+          </div>
+        </div>
+      </section>
+
+      {/* Filters + Consolidated Project Export */}
+      <div className="rounded-[6px] border border-[#DDD8CE] bg-white p-4">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-5">
+          <div className="relative lg:col-span-2">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8E8982]" />
+            <Input
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Rechercher par réf. (QTR-...), tâche, projet..."
+              className="h-9 rounded-[5px] border-[#D6D1C7] pl-9 text-xs"
+            />
+          </div>
+
+          <Select value={selectedProjectId} onValueChange={setSelectedProjectId}>
+            <SelectTrigger className="h-9 rounded-[5px] border-[#D6D1C7] text-xs">
+              <SelectValue placeholder="Tous les projets" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">Tous les projets</SelectItem>
+              {projectOptions.map(([id, name]) => (
+                <SelectItem key={id} value={id}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          {isAdmin ? (
+            <Select value={selectedEmployeeId} onValueChange={setSelectedEmployeeId}>
+              <SelectTrigger className="h-9 rounded-[5px] border-[#D6D1C7] text-xs">
+                <SelectValue placeholder="Tous les collaborateurs" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">Tous les collaborateurs</SelectItem>
+                {employeeOptions.map(([id, name]) => (
+                  <SelectItem key={id} value={id}>
+                    {name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <div className="hidden lg:block" />
+          )}
+
+          <Select value={selectedReviewStatus} onValueChange={setSelectedReviewStatus}>
+            <SelectTrigger className="h-9 rounded-[5px] border-[#D6D1C7] text-xs">
+              <SelectValue placeholder="Statut validation" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">Tous les statuts</SelectItem>
+              <SelectItem value="en_attente">En attente</SelectItem>
+              <SelectItem value="valide">Validés</SelectItem>
+              <SelectItem value="revision_demandee">Complément demandé</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        {(activeFiltersCount > 0 || (isAdmin && selectedProjectId !== "ALL" && filteredReports.length > 0)) && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#EFECE6] pt-3">
+            <div>
+              {activeFiltersCount > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={clearFilters}
+                  className="h-8 rounded-[5px] border-[#D6D1C7] text-xs"
+                >
+                  <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                  Réinitialiser les filtres
+                </Button>
+              )}
+            </div>
+
+            {isAdmin && selectedProjectId !== "ALL" && filteredReports.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleExportConsolidatedProject}
+                disabled={exportingKey === "consolidated"}
+                className="h-8 rounded-[5px] bg-[#181715] text-xs font-medium text-[#F6F4EF] hover:bg-[#C84B31]"
+              >
+                {exportingKey === "consolidated" ? (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <FolderArchive className="mr-1.5 h-3.5 w-3.5" />
+                )}
+                Exporter dossier consolidé du projet (PDF)
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Reports List */}
+      <div className="space-y-4">
+        {filteredReports.map((report) => {
+          const deliveryMeta = DELIVERY_META[report.delivery_status] ?? DELIVERY_META.conforme;
+          const reviewMeta = REVIEW_META[report.review_status] ?? REVIEW_META.en_attente;
+          const variance = computeScheduleVariance(report.task?.deadline, report.created_at);
+          const empName = formatPerson(report.employee);
+          const checkedCount = report.checklist.filter((c) => c.checked).length;
+
+          return (
+            <Card
+              key={report.id}
+              className={cn(
+                "rounded-[6px] border bg-white shadow-none transition-colors hover:border-[#181715]",
+                report.review_status === "revision_demandee"
+                  ? "border-[#E8B4A8] border-l-4 border-l-[#C84B31]"
+                  : report.review_status === "valide"
+                  ? "border-[#DDD8CE] border-l-4 border-l-[#1E5641]"
+                  : "border-[#DDD8CE]"
+              )}
+            >
+              <CardHeader className="pb-3">
+                <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-start">
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {report.reference_code && (
+                        <span className="rounded-[4px] bg-[#181715] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#F6F4EF]">
+                          {report.reference_code}
+                        </span>
+                      )}
+                      <CardTitle className="font-display text-base font-semibold text-[#181715]">
+                        {report.task?.title}
+                      </CardTitle>
+                      <Badge
+                        className={cn(
+                          "rounded-[4px] border text-[11px] font-medium hover:bg-transparent",
+                          deliveryMeta.badgeClass
+                        )}
+                      >
+                        {deliveryMeta.shortLabel}
+                      </Badge>
+                      <Badge
+                        className={cn(
+                          "rounded-[4px] border text-[11px] font-medium hover:bg-transparent",
+                          reviewMeta.badgeClass
+                        )}
+                      >
+                        {reviewMeta.label}
+                      </Badge>
+                      {variance && (
+                        <Badge
+                          className={cn(
+                            "rounded-[4px] border text-[10.5px] font-medium hover:bg-transparent",
+                            variance.badgeClass
+                          )}
+                        >
+                          {variance.label}
+                        </Badge>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#6E6963]">
+                      <span className="font-medium text-[#181715]">
+                        {report.task?.project?.name}
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <User className="h-3.5 w-3.5 text-[#8E8982]" />
+                        {empName}
+                        {report.employee?.specialty && (
+                          <span className="font-mono text-[10.5px] text-[#C84B31]">
+                            · {report.employee.specialty}
+                          </span>
+                        )}
+                      </span>
+                      <span className="flex items-center gap-1 font-mono-num">
+                        <Clock className="h-3.5 w-3.5 text-[#8E8982]" />
+                        {formatTimeSpent(report.time_spent)}
+                      </span>
+                      <span className="flex items-center gap-1 font-mono-num">
+                        <Calendar className="h-3.5 w-3.5 text-[#8E8982]" />
+                        {new Date(report.created_at).toLocaleDateString("fr-FR")}
+                      </span>
+                      <span>
+                        Qualité : <strong>{formatQualityLabel(report.quality_rating)}</strong>
+                      </span>
+                      {report.checklist.length > 0 && (
+                        <span className="font-mono text-[11px]">
+                          Contrôle : {checkedCount}/{report.checklist.length}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Quick Actions */}
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleOpenReport(report)}
+                      className="h-8 rounded-[5px] border-[#D6D1C7] bg-white text-xs text-[#181715] hover:bg-[#EFECE6]"
+                    >
+                      <Eye className="mr-1.5 h-3.5 w-3.5" />
+                      Consulter
+                    </Button>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleExportPdf(report)}
+                      disabled={exportingKey === `pdf_${report.id}`}
+                      className="h-8 rounded-[5px] border-[#181715] bg-[#181715] text-xs text-[#F6F4EF] hover:bg-[#C84B31] hover:border-[#C84B31]"
+                    >
+                      {exportingKey === `pdf_${report.id}` ? (
+                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Download className="mr-1.5 h-3.5 w-3.5" />
+                      )}
+                      PDF
+                    </Button>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleExportDocx(report)}
+                      disabled={exportingKey === `docx_${report.id}`}
+                      className="h-8 rounded-[5px] border-[#D6D1C7] bg-white text-xs text-[#181715] hover:bg-[#EFECE6]"
+                    >
+                      {exportingKey === `docx_${report.id}` ? (
+                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
+                      )}
+                      Word
+                    </Button>
+
+                    {!isAdmin && report.review_status === "revision_demandee" && (
+                      <Button
+                        size="sm"
+                        onClick={() => setRevisingReport(report)}
+                        className="h-8 rounded-[5px] bg-[#C84B31] text-xs text-[#F6F4EF] hover:bg-[#A93A23]"
+                      >
+                        <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                        Compléter
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </CardHeader>
+
+              <CardContent className="space-y-3 pt-0">
+                <p className="line-clamp-2 text-sm text-[#44403B]">{report.summary}</p>
+
+                {report.review_status === "revision_demandee" && report.reviewer_comment && (
+                  <div className="rounded-[5px] border border-[#E8B4A8] bg-[#FCECE9] px-3 py-2 text-xs text-[#8F2816]">
+                    <strong>Complément demandé :</strong> {report.reviewer_comment}
+                  </div>
+                )}
+
+                {report.attachments.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 border-t border-[#EFECE6] pt-3">
+                    <span className="font-mono text-[10.5px] uppercase tracking-wider text-[#8E8982]">
+                      Pièces ({report.attachments.length}) :
+                    </span>
+                    {report.attachments.map((att, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() =>
+                          isImageAttachment(att)
+                            ? handlePreviewImage(att.path, att.caption || att.name)
+                            : handleDownloadAttachment(att.path, att.name)
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#E3DFD7] bg-[#FAF9F6] px-2 py-1 text-xs text-[#181715] hover:border-[#C84B31]"
+                      >
+                        {isImageAttachment(att) ? (
+                          <ImageIcon className="h-3 w-3 text-[#C84B31]" />
+                        ) : (
+                          <FileText className="h-3 w-3 text-[#6E6963]" />
+                        )}
+                        <span className="max-w-[180px] truncate">{att.caption || att.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          );
+        })}
+
+        {filteredReports.length === 0 && (
+          <div className="rounded-[6px] border border-dashed border-[#D6D1C7] bg-white py-14 text-center">
+            <FileText className="mx-auto mb-3 h-7 w-7 text-[#9A948C]" />
+            <h3 className="font-display text-base font-semibold text-[#181715]">
+              Aucun rapport trouvé
+            </h3>
+            <p className="mt-1 text-sm text-[#6E6963]">
+              {reports.length === 0
+                ? "Les rapports apparaîtront ici dès qu’une tâche sera terminée."
+                : "Aucun rapport ne correspond aux filtres sélectionnés."}
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* Modale d'aperçu professionnel + Validation direction */}
+      <Dialog open={isReportDialogOpen} onOpenChange={setIsReportDialogOpen}>
+        <DialogContent className="max-h-[92vh] overflow-y-auto rounded-[6px] border-[#DDD8CE] bg-white p-0 sm:max-w-4xl">
+          {selectedReport && (() => {
+            const deliveryMeta =
+              DELIVERY_META[selectedReport.delivery_status] ?? DELIVERY_META.conforme;
+            const reviewMeta =
+              REVIEW_META[selectedReport.review_status] ?? REVIEW_META.en_attente;
+            const variance = computeScheduleVariance(
+              selectedReport.task?.deadline,
+              selectedReport.created_at
+            );
+            const empName = formatPerson(selectedReport.employee);
+            const execSummary =
+              selectedReport.generated_report?.trim() ||
+              buildExecutiveSummary({
+                taskTitle: selectedReport.task?.title,
+                projectName: selectedReport.task?.project?.name,
+                employeeName: empName,
+                deliveryStatus: selectedReport.delivery_status,
+                timeSpent: selectedReport.time_spent,
+                qualityRating: selectedReport.quality_rating,
+                difficulties: selectedReport.difficulties,
+                solutions: selectedReport.solutions,
+                checklist: selectedReport.checklist,
+              });
+
+            return (
+              <div>
+                {/* En-tête sombre Quantro */}
+                <div className="border-b-2 border-[#C84B31] bg-[#161513] px-6 py-5 text-[#F6F4EF]">
+                  <DialogHeader>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#E58E7A]">
+                        {selectedReport.reference_code || "RAPPORT"} ·{" "}
+                        {new Date(selectedReport.created_at).toLocaleDateString("fr-FR", {
+                          day: "2-digit",
+                          month: "long",
+                          year: "numeric",
+                        })}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <Badge className={cn("rounded-[4px] border text-[11px]", deliveryMeta.badgeClass)}>
+                          {deliveryMeta.shortLabel}
+                        </Badge>
+                        <Badge className={cn("rounded-[4px] border text-[11px]", reviewMeta.badgeClass)}>
+                          {reviewMeta.label}
                         </Badge>
                       </div>
-                      
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-3">
-                        <div className="space-y-1">
-                          <div className="text-sm text-slate-600">
-                            Projet: <strong>{report.task?.project?.name || 'Non défini'}</strong>
-                          </div>
-                          <div className="text-sm text-slate-600">
-                            Temps passé: <strong>{(report.time_spent !== null && report.time_spent !== undefined) ? `${report.time_spent}h` : 'Non renseigné'}</strong>
-                          </div>
-                        </div>
-                        
-                        <div className="space-y-1">
-                          <div className="text-sm text-slate-600">
-                            Qualité: <strong>{(report.quality_rating && report.quality_rating.trim() !== '') ? report.quality_rating : 'Non évaluée'}</strong>
-                          </div>
-                          <div className="flex items-center text-sm text-slate-600">
-                            <Calendar className="w-4 h-4 mr-1" />
-                            {new Date(report.created_at).toLocaleDateString('fr-FR')}
-                          </div>
-                        </div>
-                      </div>
+                    </div>
+                    <DialogTitle className="pt-1 font-display text-2xl text-[#F6F4EF]">
+                      {selectedReport.task?.title}
+                    </DialogTitle>
+                    <DialogDescription className="text-xs text-[#A8A29A]">
+                      {selectedReport.task?.project?.name} · Intervenant : {empName}
+                      {selectedReport.employee?.specialty
+                        ? ` (${selectedReport.employee.specialty})`
+                        : ""}
+                    </DialogDescription>
+                  </DialogHeader>
+                </div>
 
-                      <div className="mb-3">
-                        <h5 className="text-sm font-medium text-slate-700 mb-1">Résumé:</h5>
-                        <p className="text-sm text-slate-600 bg-white p-2 rounded border line-clamp-2">
-                          {report.summary}
+                {/* Corps structuré */}
+                <div className="space-y-6 p-6">
+                  {/* Grille métadonnées */}
+                  <div className="grid grid-cols-2 gap-3 rounded-[6px] border border-[#E3DFD7] bg-[#FAF9F6] p-4 sm:grid-cols-4">
+                    <div>
+                      <p className="font-mono text-[10px] uppercase tracking-wider text-[#6E6963]">
+                        Temps consacré
+                      </p>
+                      <p className="mt-1 font-mono-num text-sm font-semibold text-[#181715]">
+                        {formatTimeSpent(selectedReport.time_spent)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="font-mono text-[10px] uppercase tracking-wider text-[#6E6963]">
+                        Auto-évaluation
+                      </p>
+                      <p className="mt-1 text-sm font-semibold text-[#181715]">
+                        {formatQualityLabel(selectedReport.quality_rating)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="font-mono text-[10px] uppercase tracking-wider text-[#6E6963]">
+                        Échéance / Écart
+                      </p>
+                      <p className="mt-1 font-mono-num text-xs font-medium text-[#181715]">
+                        {selectedReport.task?.deadline
+                          ? new Date(selectedReport.task.deadline).toLocaleDateString("fr-FR")
+                          : "—"}
+                        {variance ? ` · ${variance.label}` : ""}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="font-mono text-[10px] uppercase tracking-wider text-[#6E6963]">
+                        Site / Lieu
+                      </p>
+                      <p className="mt-1 flex items-center gap-1 truncate text-xs font-medium text-[#181715]">
+                        <MapPin className="h-3 w-3 shrink-0 text-[#C84B31]" />
+                        {selectedReport.location ||
+                          selectedReport.task?.project?.location ||
+                          "Non spécifié"}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Synthèse exécutive */}
+                  <div className="rounded-[5px] border border-[#ECC6BC] border-l-4 border-l-[#C84B31] bg-[#FBF1EE] p-4">
+                    <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#B43622]">
+                      Synthèse exécutive
+                    </p>
+                    <p className="mt-1.5 text-sm leading-relaxed text-[#23201D]">{execSummary}</p>
+                  </div>
+
+                  {/* Résumé */}
+                  <div>
+                    <h4 className="mb-2 border-b border-[#EFECE6] pb-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-[#181715]">
+                      Résumé détaillé des travaux
+                    </h4>
+                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-[#2D2A26]">
+                      {selectedReport.summary}
+                    </p>
+                  </div>
+
+                  {/* Checklist */}
+                  {selectedReport.checklist.length > 0 && (
+                    <div>
+                      <h4 className="mb-2 border-b border-[#EFECE6] pb-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-[#181715]">
+                        Points de contrôle qualité
+                      </h4>
+                      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                        {selectedReport.checklist.map((item, idx) => (
+                          <div
+                            key={idx}
+                            className="flex items-center gap-2 rounded-[4px] border border-[#EFECE6] bg-[#FAF9F6] px-3 py-2 text-xs"
+                          >
+                            <span
+                              className={cn(
+                                "flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px]",
+                                item.checked
+                                  ? "bg-[#1E5641] text-white"
+                                  : "border border-[#BDB6AA] bg-white"
+                              )}
+                            >
+                              {item.checked && <Check className="h-3 w-3" />}
+                            </span>
+                            <span className={item.checked ? "text-[#181715]" : "text-[#8E8982]"}>
+                              {item.label}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Tableau Difficultés ↔ Solutions */}
+                  {(selectedReport.difficulties || selectedReport.solutions) && (
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div className="rounded-[5px] border border-[#EAD4B0] bg-[#FDF4E7]/50 p-4">
+                        <p className="mb-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#9A5B13]">
+                          Difficultés / Aléas
+                        </p>
+                        <p className="whitespace-pre-wrap text-sm text-[#2D2A26]">
+                          {selectedReport.difficulties || "Aucune difficulté signalée."}
+                        </p>
+                      </div>
+                      <div className="rounded-[5px] border border-[#CBE1D5] bg-[#EAF3EE]/50 p-4">
+                        <p className="mb-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#1E5641]">
+                          Solutions apportées
+                        </p>
+                        <p className="whitespace-pre-wrap text-sm text-[#2D2A26]">
+                          {selectedReport.solutions || "Aucune action corrective spécifique."}
                         </p>
                       </div>
                     </div>
-                  </div>
+                  )}
 
-                  <div className="flex items-center gap-2 pt-3 border-t border-slate-200">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => handleViewReport(report)}
-                      className="bg-white/50 hover:bg-white"
-                    >
-                      <Eye className="w-4 h-4 mr-1" />
-                      Voir le rapport
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => handleDownloadReport(report)}
-                      className="bg-white/50 hover:bg-white"
-                    >
-                      <Download className="w-4 h-4 mr-1" />
-                      Télécharger DOC
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="text-center py-12">
-              <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                <FileText className="w-8 h-8 text-slate-400" />
-              </div>
-              <h3 className="text-lg font-medium text-slate-900 mb-2">Aucun rapport disponible</h3>
-              <p className="text-slate-600">Vos rapports de fin de tâche apparaîtront ici</p>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                  {/* Recommandations */}
+                  {selectedReport.recommendations && (
+                    <div>
+                      <h4 className="mb-2 border-b border-[#EFECE6] pb-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-[#181715]">
+                        Recommandations & Actions de suivi
+                      </h4>
+                      <p className="whitespace-pre-wrap text-sm leading-relaxed text-[#2D2A26]">
+                        {selectedReport.recommendations}
+                      </p>
+                    </div>
+                  )}
 
-      <Dialog open={isReportDialogOpen} onOpenChange={setIsReportDialogOpen}>
-        <DialogContent className="sm:max-w-4xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Rapport de Tâche</DialogTitle>
-            <DialogDescription>
-              {selectedReport?.task?.title} - {selectedReport && new Date(selectedReport.created_at).toLocaleDateString('fr-FR')}
-            </DialogDescription>
-          </DialogHeader>
-          
-          <div className="space-y-4">
-            <div className="p-4 bg-slate-50 rounded-lg">
-              <h4 className="font-medium mb-2">Résumé des travaux</h4>
-              <p className="text-sm text-slate-700">{selectedReport?.summary}</p>
-            </div>
-
-            {selectedReport?.difficulties && (
-              <div className="p-4 bg-orange-50 rounded-lg">
-                <h4 className="font-medium mb-2">Difficultés rencontrées</h4>
-                <p className="text-sm text-slate-700">{selectedReport.difficulties}</p>
-              </div>
-            )}
-
-            {selectedReport?.solutions && (
-              <div className="p-4 bg-blue-50 rounded-lg">
-                <h4 className="font-medium mb-2">Solutions apportées</h4>
-                <p className="text-sm text-slate-700">{selectedReport.solutions}</p>
-              </div>
-            )}
-
-            {selectedReport?.recommendations && (
-              <div className="p-4 bg-green-50 rounded-lg">
-                <h4 className="font-medium mb-2">Recommandations</h4>
-                <p className="text-sm text-slate-700">{selectedReport.recommendations}</p>
-              </div>
-            )}
-
-            {selectedReport?.attachments && selectedReport.attachments.length > 0 && (
-              <div className="p-4 bg-purple-50 rounded-lg">
-                <h4 className="font-medium mb-2 flex items-center">
-                  <FileText className="w-4 h-4 mr-2" />
-                  Fichiers joints ({selectedReport.attachments.length})
-                </h4>
-                <div className="space-y-2">
-                  {selectedReport.attachments.map((attachment: any, index: number) => (
-                    <div key={index} className="flex items-center text-sm text-slate-700 bg-white p-3 rounded border">
-                      <div className="flex items-center flex-1">
-                        {isImageFile(attachment.name) ? (
-                          <Image className="w-4 h-4 mr-2 text-green-600" />
-                        ) : (
-                          <FileText className="w-4 h-4 mr-2 text-slate-500" />
-                        )}
-                        <span className="flex-1">{attachment.name}</span>
-                        <Badge variant="outline" className="text-xs ml-2">
-                          {attachment.type || 'Fichier'}
-                        </Badge>
-                      </div>
-                      <div className="flex gap-2 ml-4">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => handleDownloadFile(attachment.path, attachment.name)}
-                          className="h-7 px-2"
-                        >
-                          <Download className="w-3 h-3" />
-                        </Button>
-                        {isImageFile(attachment.name) && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleViewImage(attachment.path)}
-                            className="h-7 px-2"
+                  {/* Pièces jointes */}
+                  {selectedReport.attachments.length > 0 && (
+                    <div>
+                      <h4 className="mb-2 border-b border-[#EFECE6] pb-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-[#181715]">
+                        Preuves & Documents joints ({selectedReport.attachments.length})
+                      </h4>
+                      <div className="space-y-2">
+                        {selectedReport.attachments.map((att, idx) => (
+                          <div
+                            key={idx}
+                            className="flex items-center justify-between gap-3 rounded-[5px] border border-[#E3DFD7] bg-[#FAF9F6] px-3 py-2"
                           >
-                            <Eye className="w-3 h-3" />
-                          </Button>
-                        )}
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              {isImageAttachment(att) ? (
+                                <ImageIcon className="h-4 w-4 shrink-0 text-[#C84B31]" />
+                              ) : (
+                                <FileText className="h-4 w-4 shrink-0 text-[#6E6963]" />
+                              )}
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-medium text-[#181715]">
+                                  {att.caption || att.name}
+                                </p>
+                                {att.caption && (
+                                  <p className="truncate font-mono text-[10px] text-[#8E8982]">
+                                    {att.name}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              {isImageAttachment(att) && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() =>
+                                    handlePreviewImage(att.path, att.caption || att.name)
+                                  }
+                                  className="h-7 rounded-[4px] border-[#D6D1C7] bg-white px-2 text-xs"
+                                >
+                                  <Eye className="mr-1 h-3 w-3" />
+                                  Voir
+                                </Button>
+                              )}
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleDownloadAttachment(att.path, att.name)}
+                                className="h-7 rounded-[4px] border-[#D6D1C7] bg-white px-2 text-xs"
+                              >
+                                <Download className="mr-1 h-3 w-3" />
+                                Télécharger
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     </div>
-                  ))}
+                  )}
+
+                  {/* Zone Validation Direction (Admin) */}
+                  {isAdmin && (
+                    <div className="rounded-[6px] border border-[#DDD8CE] bg-[#FAF9F6] p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <p className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#181715]">
+                            Visa & Validation direction
+                          </p>
+                          <p className="text-xs text-[#6E6963]">
+                            {selectedReport.review_status === "valide"
+                              ? `Validé${selectedReport.reviewed_at ? ` le ${new Date(selectedReport.reviewed_at).toLocaleDateString("fr-FR")}` : ""} — le visa apparaît sur les exports PDF et Word.`
+                              : "Approuvez ce rapport ou demandez un complément au collaborateur."}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {selectedReport.review_status !== "valide" && (
+                            <Button
+                              size="sm"
+                              disabled={isReviewing}
+                              onClick={() => handleApproveReport(selectedReport)}
+                              className="h-8 rounded-[5px] bg-[#1E5641] text-xs font-medium text-[#F6F4EF] hover:bg-[#174332]"
+                            >
+                              <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                              Valider le rapport
+                            </Button>
+                          )}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={isReviewing}
+                            onClick={() => setShowRevisionInput((v) => !v)}
+                            className="h-8 rounded-[5px] border-[#E8B4A8] bg-white text-xs text-[#8F2816] hover:bg-[#FCECE9]"
+                          >
+                            <MessageSquareWarning className="mr-1.5 h-3.5 w-3.5" />
+                            Demander un complément
+                          </Button>
+                        </div>
+                      </div>
+
+                      {showRevisionInput && (
+                        <div className="mt-3 space-y-2 border-t border-[#E3DFD7] pt-3">
+                          <Textarea
+                            value={revisionComment}
+                            onChange={(e) => setRevisionComment(e.target.value)}
+                            placeholder="Précisez les éléments ou preuves manquantes à compléter..."
+                            rows={2}
+                            className="rounded-[5px] border-[#D6D1C7] bg-white text-xs"
+                          />
+                          <div className="flex justify-end gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setShowRevisionInput(false)}
+                              className="h-7 rounded-[4px] text-xs"
+                            >
+                              Annuler
+                            </Button>
+                            <Button
+                              size="sm"
+                              disabled={isReviewing}
+                              onClick={() => handleRequestRevision(selectedReport)}
+                              className="h-7 rounded-[4px] bg-[#C84B31] text-xs text-white hover:bg-[#A93A23]"
+                            >
+                              Envoyer la demande
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Barre d'export bas de modale */}
+                  <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#EFECE6] pt-4">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleExportDocx(selectedReport)}
+                      disabled={exportingKey === `docx_${selectedReport.id}`}
+                      className="rounded-[5px] border-[#D6D1C7] text-xs"
+                    >
+                      <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
+                      Exporter Word (.docx)
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={() => handleExportPdf(selectedReport)}
+                      disabled={exportingKey === `pdf_${selectedReport.id}`}
+                      className="rounded-[5px] bg-[#181715] text-xs text-[#F6F4EF] hover:bg-[#C84B31]"
+                    >
+                      <Download className="mr-1.5 h-3.5 w-3.5" />
+                      Exporter PDF entreprise
+                    </Button>
+                  </div>
                 </div>
               </div>
-            )}
-
-          </div>
+            );
+          })()}
         </DialogContent>
       </Dialog>
 
-      {/* Dialog pour l'affichage des images */}
-      <Dialog open={isImageDialogOpen} onOpenChange={setIsImageDialogOpen}>
-        <DialogContent className="sm:max-w-4xl">
+      {/* Modale d'aperçu d'image */}
+      <Dialog open={!!selectedImage} onOpenChange={(o) => !o && setSelectedImage(null)}>
+        <DialogContent className="rounded-[6px] border-[#DDD8CE] bg-white sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>Prévisualisation de l'image</DialogTitle>
+            <DialogTitle className="font-display text-base text-[#181715]">
+              {selectedImage?.caption || "Aperçu de la pièce jointe"}
+            </DialogTitle>
           </DialogHeader>
-          <div className="flex justify-center">
-            {selectedImage && (
-              <img 
-                src={selectedImage} 
-                alt="Fichier joint" 
-                className="max-w-full max-h-[70vh] object-contain rounded-lg"
+          {selectedImage && (
+            <div className="flex justify-center">
+              <img
+                src={selectedImage.url}
+                alt={selectedImage.caption}
+                className="max-h-[70vh] max-w-full rounded-[4px] border border-[#EFECE6] object-contain"
               />
-            )}
-          </div>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
+
+      {/* Wizard en mode révision (côté Employé si complément demandé) */}
+      <TaskReportDialog
+        task={null}
+        existingReport={revisingReport}
+        open={!!revisingReport}
+        onOpenChange={(o) => !o && setRevisingReport(null)}
+        onComplete={handleResubmitRevision}
+      />
     </div>
   );
 };

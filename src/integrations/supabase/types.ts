@@ -261,7 +261,9 @@ export type Database = {
       task_reports: {
         Row: {
           attachments: Json | null
+          checklist: NonNullable<Json>
           created_at: string
+          delivery_status: string
           difficulties: string | null
           employee_id: string | null
           generated_report: string | null
@@ -269,15 +271,23 @@ export type Database = {
           location: string | null
           quality_rating: string | null
           recommendations: string | null
+          reference_code: string | null
+          review_status: string
+          reviewed_at: string | null
+          reviewed_by: string | null
+          reviewer_comment: string | null
           solutions: string | null
           summary: string
           task_id: string
           time_spent: number | null
+          updated_at: string
         }
         ComputedFields: never
         Insert: {
           attachments?: Json | null
+          checklist?: NonNullable<Json>
           created_at?: string
+          delivery_status?: string
           difficulties?: string | null
           employee_id?: string | null
           generated_report?: string | null
@@ -285,14 +295,22 @@ export type Database = {
           location?: string | null
           quality_rating?: string | null
           recommendations?: string | null
+          reference_code?: string | null
+          review_status?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          reviewer_comment?: string | null
           solutions?: string | null
           summary: string
           task_id: string
           time_spent?: number | null
+          updated_at?: string
         }
         Update: {
           attachments?: Json | null
+          checklist?: NonNullable<Json>
           created_at?: string
+          delivery_status?: string
           difficulties?: string | null
           employee_id?: string | null
           generated_report?: string | null
@@ -300,15 +318,28 @@ export type Database = {
           location?: string | null
           quality_rating?: string | null
           recommendations?: string | null
+          reference_code?: string | null
+          review_status?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          reviewer_comment?: string | null
           solutions?: string | null
           summary?: string
           task_id?: string
           time_spent?: number | null
+          updated_at?: string
         }
         Relationships: [
           {
             foreignKeyName: "task_reports_employee_id_fkey"
             columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "app_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "task_reports_reviewed_by_fkey"
+            columns: ["reviewed_by"]
             isOneToOne: false
             referencedRelation: "app_users"
             referencedColumns: ["id"]

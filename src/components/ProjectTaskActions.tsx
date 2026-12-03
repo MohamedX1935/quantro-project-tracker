@@ -1,12 +1,24 @@
-
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Eye, Trash2, Lock, Download } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Eye, Trash2, Lock, Download, FileSpreadsheet, Loader2 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
-import { useTaskReports } from "@/hooks/useTaskReports";
+import { useTaskReports, type TaskReport } from "@/hooks/useTaskReports";
+import {
+  DELIVERY_META,
+  formatQualityLabel,
+  formatTimeSpent,
+  REVIEW_META,
+} from "@/lib/reportFormatters";
+import { exportReportToDocx, exportReportToPdf } from "@/lib/reportExporters";
 
 interface ProjectTaskActionsProps {
   task: any;
@@ -14,14 +26,19 @@ interface ProjectTaskActionsProps {
   onTaskClosed: (taskId: string) => void;
 }
 
-const ProjectTaskActions = ({ task, onTaskDeleted, onTaskClosed }: ProjectTaskActionsProps) => {
+const ProjectTaskActions = ({
+  task,
+  onTaskDeleted,
+  onTaskClosed,
+}: ProjectTaskActionsProps) => {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
   const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
-  const [selectedReport, setSelectedReport] = useState<any>(null);
+  const [selectedReport, setSelectedReport] = useState<TaskReport | null>(null);
+  const [exporting, setExporting] = useState<"pdf" | "docx" | null>(null);
   const { reports } = useTaskReports();
 
-  const taskReport = reports.find(report => report.task_id === task.id);
+  const taskReport = reports.find((report) => report.task_id === task.id);
 
   const handleDeleteTask = async () => {
     if (!window.confirm("Êtes-vous sûr de vouloir supprimer cette tâche ?")) {
@@ -31,13 +48,11 @@ const ProjectTaskActions = ({ task, onTaskDeleted, onTaskClosed }: ProjectTaskAc
     setIsDeleting(true);
     try {
       const { error } = await supabase
-        .from('project_tasks')
+        .from("project_tasks")
         .delete()
-        .eq('id', task.id);
+        .eq("id", task.id);
 
-      if (error) {
-        throw error;
-      }
+      if (error) throw error;
 
       onTaskDeleted(task.id);
       toast({
@@ -45,7 +60,7 @@ const ProjectTaskActions = ({ task, onTaskDeleted, onTaskClosed }: ProjectTaskAc
         description: "La tâche a été supprimée avec succès.",
       });
     } catch (error) {
-      console.error('Error deleting task:', error);
+      console.error("Error deleting task:", error);
       toast({
         title: "Erreur",
         description: "Impossible de supprimer la tâche.",
@@ -64,16 +79,14 @@ const ProjectTaskActions = ({ task, onTaskDeleted, onTaskClosed }: ProjectTaskAc
     setIsClosing(true);
     try {
       const { error } = await supabase
-        .from('project_tasks')
-        .update({ 
+        .from("project_tasks")
+        .update({
           closed_by_admin: true,
-          updated_at: new Date().toISOString()
+          updated_at: new Date().toISOString(),
         })
-        .eq('id', task.id);
+        .eq("id", task.id);
 
-      if (error) {
-        throw error;
-      }
+      if (error) throw error;
 
       onTaskClosed(task.id);
       toast({
@@ -81,7 +94,7 @@ const ProjectTaskActions = ({ task, onTaskDeleted, onTaskClosed }: ProjectTaskAc
         description: "La tâche a été clôturée par l'administrateur.",
       });
     } catch (error) {
-      console.error('Error closing task:', error);
+      console.error("Error closing task:", error);
       toast({
         title: "Erreur",
         description: "Impossible de clôturer la tâche.",
@@ -94,165 +107,213 @@ const ProjectTaskActions = ({ task, onTaskDeleted, onTaskClosed }: ProjectTaskAc
 
   const handleViewReport = () => {
     if (!taskReport) return;
-    
     setSelectedReport(taskReport);
     setIsReportDialogOpen(true);
   };
 
-  const handleDownloadReport = (format: 'pdf' | 'doc') => {
-    if (!taskReport) return;
-
-    const taskName = task.title.replace(/[^a-zA-Z0-9]/g, '_');
-    const date = new Date().toISOString().split('T')[0];
-    const fileName = `${taskName}_${date}.${format === 'pdf' ? 'pdf' : 'doc'}`;
-
-    const reportContent = `
-RAPPORT DE TÂCHE
-================
-
-Tâche: ${task.title}
-Projet: ${task.project?.name || 'N/A'}
-Date de création: ${new Date(taskReport.created_at).toLocaleDateString('fr-FR')}
-Temps passé: ${taskReport.time_spent ? `${taskReport.time_spent}h` : 'Non renseigné'}
-Qualité: ${taskReport.quality_rating || 'Non évaluée'}
-
-RÉSUMÉ DES TRAVAUX
-==================
-${taskReport.summary}
-
-${taskReport.difficulties ? `DIFFICULTÉS RENCONTRÉES
-========================
-${taskReport.difficulties}` : ''}
-
-${taskReport.solutions ? `SOLUTIONS APPORTÉES
-===================
-${taskReport.solutions}` : ''}
-
-${taskReport.recommendations ? `RECOMMANDATIONS
-===============
-${taskReport.recommendations}` : ''}
-
-${taskReport.generated_report ? `RAPPORT GÉNÉRÉ PAR IA
-=====================
-${taskReport.generated_report}` : ''}
-    `;
-
-    const mimeType = format === 'pdf' ? 'application/pdf' : 'application/msword';
-    const blob = new Blob([reportContent], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-
-    toast({
-      title: "Téléchargement",
-      description: `Rapport téléchargé en format ${format.toUpperCase()}`,
-    });
+  const handleDownload = async (format: "pdf" | "docx") => {
+    if (!selectedReport) return;
+    setExporting(format);
+    try {
+      const fileName =
+        format === "pdf"
+          ? await exportReportToPdf(selectedReport)
+          : await exportReportToDocx(selectedReport);
+      toast({
+        title: "Export réussi",
+        description: `Fichier ${fileName} téléchargé.`,
+      });
+    } catch {
+      toast({
+        title: "Erreur",
+        description: "Impossible d'exporter le rapport.",
+        variant: "destructive",
+      });
+    } finally {
+      setExporting(null);
+    }
   };
 
   return (
     <>
-      <div className="flex flex-col space-y-2">
-        {task.status === "Terminé" && !task.closed_by_admin && (
-          <>
-            {taskReport && (
-              <Button 
-                variant="outline" 
-                size="sm"
-                className="bg-blue-50 hover:bg-blue-100 border-blue-200 text-blue-700"
-                onClick={handleViewReport}
-              >
-                <Eye className="w-4 h-4 mr-2" />
-                Voir rapport
-              </Button>
-            )}
-            <Button 
-              variant="outline" 
-              size="sm"
-              onClick={handleCloseTask}
-              disabled={isClosing}
-              className="bg-orange-50 hover:bg-orange-100 border-orange-200 text-orange-700"
-            >
-              <Lock className="w-4 h-4 mr-2" />
-              {isClosing ? "Clôture..." : "Clôturer"}
-            </Button>
-          </>
+      <div className="flex items-center gap-1.5">
+        {task.status === "Terminé" && taskReport && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 rounded-[5px] border-[#D6D1C7] bg-white px-2.5 text-xs font-medium text-[#181715] hover:bg-[#EFECE6]"
+            onClick={handleViewReport}
+          >
+            <Eye className="mr-1.5 h-3.5 w-3.5 text-[#C84B31]" />
+            Rapport
+          </Button>
         )}
-        
+
+        {task.status === "Terminé" && !task.closed_by_admin && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleCloseTask}
+            disabled={isClosing}
+            className="h-8 rounded-[5px] border-[#EAD4B0] bg-[#FDF4E7] px-2.5 text-xs font-medium text-[#9A5B13] hover:bg-[#F7E5C4]"
+          >
+            <Lock className="mr-1.5 h-3.5 w-3.5" />
+            {isClosing ? "Clôture..." : "Clôturer"}
+          </Button>
+        )}
+
         {!task.closed_by_admin && (
-          <Button 
-            variant="outline" 
+          <Button
+            variant="outline"
             size="sm"
             onClick={handleDeleteTask}
             disabled={isDeleting}
-            className="bg-red-50 hover:bg-red-100 border-red-200 text-red-700"
+            className="h-8 rounded-[5px] border-[#E8B4A8] bg-white px-2.5 text-xs font-medium text-[#8F2816] hover:bg-[#FCECE9]"
           >
-            <Trash2 className="w-4 h-4 mr-2" />
-            {isDeleting ? "Suppression..." : "Supprimer"}
+            <Trash2 className="h-3.5 w-3.5" />
           </Button>
         )}
       </div>
 
       <Dialog open={isReportDialogOpen} onOpenChange={setIsReportDialogOpen}>
-        <DialogContent className="sm:max-w-4xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Rapport de Tâche</DialogTitle>
-            <DialogDescription>
-              {selectedReport?.task?.title || task.title} - {selectedReport && new Date(selectedReport.created_at).toLocaleDateString('fr-FR')}
+        <DialogContent className="max-h-[90vh] overflow-y-auto rounded-[6px] border-[#DDD8CE] bg-white sm:max-w-3xl">
+          <DialogHeader className="border-b border-[#EFECE6] pb-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {selectedReport?.reference_code && (
+                <span className="rounded-[4px] bg-[#181715] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#F6F4EF]">
+                  {selectedReport.reference_code}
+                </span>
+              )}
+              <DialogTitle className="font-display text-lg text-[#181715]">
+                {selectedReport?.task?.title || task.title}
+              </DialogTitle>
+            </div>
+            <DialogDescription className="flex flex-wrap items-center gap-2 text-xs text-[#6E6963]">
+              <span>
+                Émis le{" "}
+                {selectedReport &&
+                  new Date(selectedReport.created_at).toLocaleDateString("fr-FR")}
+              </span>
+              {selectedReport && (
+                <>
+                  <Badge
+                    className={`rounded-[4px] border text-[10.5px] ${
+                      DELIVERY_META[selectedReport.delivery_status]?.badgeClass || ""
+                    }`}
+                  >
+                    {DELIVERY_META[selectedReport.delivery_status]?.shortLabel}
+                  </Badge>
+                  <Badge
+                    className={`rounded-[4px] border text-[10.5px] ${
+                      REVIEW_META[selectedReport.review_status]?.badgeClass || ""
+                    }`}
+                  >
+                    {REVIEW_META[selectedReport.review_status]?.label}
+                  </Badge>
+                </>
+              )}
             </DialogDescription>
           </DialogHeader>
-          
+
           {selectedReport && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-4 p-4 bg-slate-50 rounded-lg">
+            <div className="space-y-4 py-2">
+              <div className="grid grid-cols-2 gap-3 rounded-[5px] border border-[#E3DFD7] bg-[#FAF9F6] p-3.5 text-xs sm:grid-cols-4">
                 <div>
-                  <h4 className="font-medium text-sm text-slate-600">Temps passé</h4>
-                  <p className="text-sm">{selectedReport.time_spent ? `${selectedReport.time_spent}h` : 'Non renseigné'}</p>
+                  <p className="font-mono text-[10px] uppercase text-[#6E6963]">Temps</p>
+                  <p className="mt-0.5 font-mono-num font-semibold text-[#181715]">
+                    {formatTimeSpent(selectedReport.time_spent)}
+                  </p>
                 </div>
                 <div>
-                  <h4 className="font-medium text-sm text-slate-600">Qualité</h4>
-                  <p className="text-sm">{selectedReport.quality_rating || 'Non évaluée'}</p>
+                  <p className="font-mono text-[10px] uppercase text-[#6E6963]">Qualité</p>
+                  <p className="mt-0.5 font-semibold text-[#181715]">
+                    {formatQualityLabel(selectedReport.quality_rating)}
+                  </p>
                 </div>
                 <div>
-                  <h4 className="font-medium text-sm text-slate-600">Lieu</h4>
-                  <p className="text-sm">{selectedReport.location || 'Non spécifié'}</p>
+                  <p className="font-mono text-[10px] uppercase text-[#6E6963]">Lieu</p>
+                  <p className="mt-0.5 truncate font-medium text-[#181715]">
+                    {selectedReport.location || "Non spécifié"}
+                  </p>
                 </div>
                 <div>
-                  <h4 className="font-medium text-sm text-slate-600">Date</h4>
-                  <p className="text-sm">{new Date(selectedReport.created_at).toLocaleDateString('fr-FR')}</p>
+                  <p className="font-mono text-[10px] uppercase text-[#6E6963]">Pièces</p>
+                  <p className="mt-0.5 font-mono-num font-semibold text-[#181715]">
+                    {selectedReport.attachments.length} fichier(s)
+                  </p>
                 </div>
               </div>
 
-              <div className="p-4 bg-slate-50 rounded-lg">
-                <h4 className="font-medium mb-2">Résumé des travaux</h4>
-                <p className="text-sm text-slate-700">{selectedReport.summary}</p>
+              <div className="rounded-[5px] border border-[#EFECE6] bg-white p-4">
+                <h4 className="mb-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#6E6963]">
+                  Résumé des travaux
+                </h4>
+                <p className="whitespace-pre-wrap text-sm text-[#2D2A26]">
+                  {selectedReport.summary}
+                </p>
               </div>
 
-              {selectedReport.difficulties && (
-                <div className="p-4 bg-orange-50 rounded-lg">
-                  <h4 className="font-medium mb-2">Difficultés rencontrées</h4>
-                  <p className="text-sm text-slate-700">{selectedReport.difficulties}</p>
-                </div>
-              )}
-
-              {selectedReport.solutions && (
-                <div className="p-4 bg-blue-50 rounded-lg">
-                  <h4 className="font-medium mb-2">Solutions apportées</h4>
-                  <p className="text-sm text-slate-700">{selectedReport.solutions}</p>
+              {(selectedReport.difficulties || selectedReport.solutions) && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="rounded-[5px] border border-[#EAD4B0] bg-[#FDF4E7]/50 p-3.5">
+                    <h4 className="mb-1 font-mono text-[10.5px] font-semibold uppercase text-[#9A5B13]">
+                      Difficultés
+                    </h4>
+                    <p className="whitespace-pre-wrap text-sm text-[#2D2A26]">
+                      {selectedReport.difficulties || "Aucune"}
+                    </p>
+                  </div>
+                  <div className="rounded-[5px] border border-[#CBE1D5] bg-[#EAF3EE]/50 p-3.5">
+                    <h4 className="mb-1 font-mono text-[10.5px] font-semibold uppercase text-[#1E5641]">
+                      Solutions
+                    </h4>
+                    <p className="whitespace-pre-wrap text-sm text-[#2D2A26]">
+                      {selectedReport.solutions || "Aucune"}
+                    </p>
+                  </div>
                 </div>
               )}
 
               {selectedReport.recommendations && (
-                <div className="p-4 bg-green-50 rounded-lg">
-                  <h4 className="font-medium mb-2">Recommandations</h4>
-                  <p className="text-sm text-slate-700">{selectedReport.recommendations}</p>
+                <div className="rounded-[5px] border border-[#EFECE6] bg-[#FAF9F6] p-3.5">
+                  <h4 className="mb-1 font-mono text-[10.5px] font-semibold uppercase text-[#6E6963]">
+                    Recommandations
+                  </h4>
+                  <p className="whitespace-pre-wrap text-sm text-[#2D2A26]">
+                    {selectedReport.recommendations}
+                  </p>
                 </div>
               )}
 
+              <div className="flex justify-end gap-2 border-t border-[#EFECE6] pt-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleDownload("docx")}
+                  disabled={exporting !== null}
+                  className="rounded-[5px] border-[#D6D1C7] text-xs"
+                >
+                  {exporting === "docx" ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
+                  )}
+                  Word (.docx)
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => handleDownload("pdf")}
+                  disabled={exporting !== null}
+                  className="rounded-[5px] bg-[#181715] text-xs text-[#F6F4EF] hover:bg-[#C84B31]"
+                >
+                  {exporting === "pdf" ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="mr-1.5 h-3.5 w-3.5" />
+                  )}
+                  Exporter PDF
+                </Button>
+              </div>
             </div>
           )}
         </DialogContent>

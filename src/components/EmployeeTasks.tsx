@@ -7,7 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Calendar, Search, Clock, FileText, CheckCircle, Play } from "lucide-react";
 import { useEmployeeTasks } from "@/hooks/useEmployeeTasks";
 import { useExtensionRequests } from "@/hooks/useExtensionRequests";
-import { useTaskReports } from "@/hooks/useTaskReports";
+import { useTaskReports, type CreateReportInput } from "@/hooks/useTaskReports";
 import { toast } from "@/hooks/use-toast";
 import TaskDetailsDialog from "./TaskDetailsDialog";
 import TaskReportDialog from "./TaskReportDialog";
@@ -116,35 +116,21 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
     }
   };
 
-  const handleCompleteTask = async (reportData: any) => {
+  const handleCompleteTask = async (reportData: CreateReportInput) => {
     try {
-      const rawTimeSpent = reportData.time_spent ?? reportData.timeSpent;
-      const parsedTimeSpent =
-        rawTimeSpent !== undefined && rawTimeSpent !== null && String(rawTimeSpent).trim() !== ""
-          ? parseFloat(String(rawTimeSpent))
-          : undefined;
-      const qualityValue = reportData.quality_rating ?? reportData.quality;
-
       const report = await createTaskReport({
+        ...reportData,
         task_id: selectedTask.id,
         task_title: selectedTask.title,
         project_name: selectedTask.project?.name,
-        summary: reportData.summary,
-        difficulties: reportData.difficulties,
-        solutions: reportData.solutions,
-        recommendations: reportData.recommendations,
-        time_spent: Number.isNaN(parsedTimeSpent) ? undefined : parsedTimeSpent,
-        quality_rating: qualityValue,
-        location: reportData.location,
-        attachments: reportData.attachments,
       });
 
       if (report) {
         await updateTaskStatus(selectedTask.id, "Terminé");
 
         toast({
-          title: "Tâche terminée",
-          description: "La tâche a été marquée comme terminée et le rapport a été généré.",
+          title: "Tâche terminée & rapport enregistré",
+          description: `Rapport ${report.reference_code || ""} enregistré avec succès.`,
         });
 
         refreshTasks();

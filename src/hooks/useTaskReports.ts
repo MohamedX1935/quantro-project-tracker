@@ -1,34 +1,76 @@
-
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Json } from '@/integrations/supabase/types';
+import {
+  buildExecutiveSummary,
+  parseAttachments,
+  parseChecklist,
+  type DeliveryStatus,
+  type ReportAttachment,
+  type ReportChecklistItem,
+  type ReviewStatus,
+} from '@/lib/reportFormatters';
 
 export interface TaskReport {
   id: string;
+  reference_code: string | null;
   task_id: string;
-  employee_id: string;
+  employee_id: string | null;
   summary: string;
   difficulties: string | null;
   solutions: string | null;
   recommendations: string | null;
   time_spent: number | null;
   quality_rating: string | null;
+  delivery_status: DeliveryStatus;
+  checklist: ReportChecklistItem[];
   location: string | null;
-  attachments: Json | null;
+  attachments: ReportAttachment[];
   generated_report: string | null;
+  review_status: ReviewStatus;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  reviewer_comment: string | null;
   created_at: string;
+  updated_at: string;
   task?: {
+    id: string;
     title: string;
+    deadline: string | null;
     project: {
+      id: string;
       name: string;
+      location: string | null;
     };
   };
   employee?: {
     first_name: string | null;
     last_name: string | null;
     username: string;
+    specialty: string | null;
   };
+  reviewer?: {
+    first_name: string | null;
+    last_name: string | null;
+    username: string;
+  } | null;
+}
+
+export interface CreateReportInput {
+  task_id: string;
+  task_title?: string;
+  project_name?: string;
+  summary: string;
+  difficulties?: string;
+  solutions?: string;
+  recommendations?: string;
+  time_spent?: string | number | null;
+  quality_rating?: string;
+  delivery_status?: DeliveryStatus;
+  checklist?: ReportChecklistItem[];
+  location?: string;
+  attachments?: ReportAttachment[];
 }
 
 export const useTaskReports = () => {
@@ -36,8 +78,11 @@ export const useTaskReports = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const { user } = useAuth();
+  const userId = user?.id;
+  const userRole = user?.role;
 
-  const fetchTaskReports = async () => {
+  const fetchTaskReports = useCallback(async () => {
+    if (!userId) return;
     setIsLoading(true);
     setError(null);
 
@@ -47,196 +92,277 @@ export const useTaskReports = () => {
         .select(`
           *,
           project_tasks!task_reports_task_id_fkey (
+            id,
             title,
+            deadline,
             projects!project_tasks_project_id_fkey (
-              name
+              id,
+              name,
+              location
             )
           )
         `);
 
-      // Si c'est un employé, ne récupérer que ses rapports
-      if (user?.role === 'employee') {
-        query = query.eq('employee_id', user.id);
+      if (userRole === 'employee') {
+        query = query.eq('employee_id', userId);
       }
 
-      const { data, error } = await query.order('created_at', { ascending: false });
+      const { data, error: fetchError } = await query.order('created_at', { ascending: false });
 
-      if (error) {
-        console.error('Error fetching task reports:', error);
+      if (fetchError) {
+        console.error('Error fetching task reports:', fetchError);
         setError('Erreur lors du chargement des rapports');
         return;
       }
 
-      console.log('Task reports fetched:', data);
-      
-      // Récupérer les informations des employés pour chaque rapport
-      const employeeIds = [...new Set(data?.map(report => report.employee_id))];
-      const { data: employees } = await supabase
-        .from('app_users')
-        .select('id, first_name, last_name, username')
-        .in('id', employeeIds);
+      const userIds = Array.from(
+        new Set(
+          (data ?? [])
+            .flatMap((r) => [r.employee_id, r.reviewed_by])
+            .filter((id): id is string => Boolean(id))
+        )
+      );
 
-      // Transformer les données pour correspondre à l'interface TaskReport
-      const transformedReports = data?.map(report => {
-        const employee = employees?.find(emp => emp.id === report.employee_id);
+      let usersMap = new Map<
+        string,
+        {
+          id: string;
+          first_name: string | null;
+          last_name: string | null;
+          username: string;
+          specialty: string | null;
+        }
+      >();
+
+      if (userIds.length > 0) {
+        const { data: profiles } = await supabase
+          .from('app_users')
+          .select('id, first_name, last_name, username, specialty')
+          .in('id', userIds);
+
+        usersMap = new Map((profiles ?? []).map((p) => [p.id, p]));
+      }
+
+      const transformed: TaskReport[] = (data ?? []).map((row) => {
+        const emp = row.employee_id ? usersMap.get(row.employee_id) : undefined;
+        const rev = row.reviewed_by ? usersMap.get(row.reviewed_by) : undefined;
+
         return {
-          ...report,
+          id: row.id,
+          reference_code: row.reference_code,
+          task_id: row.task_id,
+          employee_id: row.employee_id,
+          summary: row.summary,
+          difficulties: row.difficulties,
+          solutions: row.solutions,
+          recommendations: row.recommendations,
+          time_spent: row.time_spent,
+          quality_rating: row.quality_rating,
+          delivery_status: (row.delivery_status as DeliveryStatus) || 'conforme',
+          checklist: parseChecklist(row.checklist),
+          location: row.location,
+          attachments: parseAttachments(row.attachments),
+          generated_report: row.generated_report,
+          review_status: (row.review_status as ReviewStatus) || 'en_attente',
+          reviewed_by: row.reviewed_by,
+          reviewed_at: row.reviewed_at,
+          reviewer_comment: row.reviewer_comment,
+          created_at: row.created_at,
+          updated_at: row.updated_at,
           task: {
-            title: report.project_tasks?.title || 'Titre non disponible',
+            id: row.project_tasks?.id || row.task_id,
+            title: row.project_tasks?.title || 'Tâche non spécifiée',
+            deadline: row.project_tasks?.deadline ?? null,
             project: {
-              name: report.project_tasks?.projects?.name || 'Projet non défini'
-            }
+              id: row.project_tasks?.projects?.id || '',
+              name: row.project_tasks?.projects?.name || 'Projet non défini',
+              location: row.project_tasks?.projects?.location ?? null,
+            },
           },
-          employee: employee ? {
-            first_name: employee.first_name,
-            last_name: employee.last_name,
-            username: employee.username
-          } : null
+          employee: emp
+            ? {
+                first_name: emp.first_name,
+                last_name: emp.last_name,
+                username: emp.username,
+                specialty: emp.specialty,
+              }
+            : undefined,
+          reviewer: rev
+            ? {
+                first_name: rev.first_name,
+                last_name: rev.last_name,
+                username: rev.username,
+              }
+            : null,
         };
-      }) || [];
+      });
 
-      setReports(transformedReports);
-    } catch (error) {
-      console.error('Error fetching task reports:', error);
+      setReports(transformed);
+    } catch (err) {
+      console.error('Error fetching task reports:', err);
       setError('Erreur de connexion');
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [userId, userRole]);
 
-  const createTaskReport = async (reportData: {
-    task_id: string;
-    task_title?: string;
-    project_name?: string;
-    summary: string;
-    difficulties?: string;
-    solutions?: string;
-    recommendations?: string;
-    time_spent?: string | number;
-    quality_rating?: string;
-    location?: string;
-    attachments?: any[];
-  }) => {
+  const createTaskReport = async (reportData: CreateReportInput) => {
     if (!user) return null;
 
-    try {
-      console.log('Creating task report with data:', reportData);
-      
-      // Récupérer les informations de l'employé
-      const { data: employeeData } = await supabase
-        .from('app_users')
-        .select('first_name, last_name, username')
-        .eq('id', user.id)
-        .single();
+    const employeeName =
+      user.firstName && user.lastName
+        ? `${user.firstName} ${user.lastName}`
+        : user.username;
 
-      const employeeName = employeeData 
-        ? `${employeeData.first_name || ''} ${employeeData.last_name || ''}`.trim() || employeeData.username
-        : 'Employé non identifié';
-      
-      // Générer le rapport avec l'IA
-      const generatedReport = await generateAIReport({
-        ...reportData,
-        task_title: reportData.task_title,
-        project_name: reportData.project_name,
-        employee_name: employeeName
-      });
+    const parsedTime =
+      reportData.time_spent !== undefined &&
+      reportData.time_spent !== null &&
+      String(reportData.time_spent).trim() !== '' &&
+      !Number.isNaN(parseFloat(String(reportData.time_spent)))
+        ? parseFloat(String(reportData.time_spent))
+        : null;
 
-      console.log('Generated AI report successfully, inserting into database...');
+    const deliveryStatus: DeliveryStatus = reportData.delivery_status ?? 'conforme';
+    const checklist = reportData.checklist ?? [];
 
-      // Préparer les données pour l'insertion avec gestion des valeurs obligatoires
-      const insertData = {
-        task_id: reportData.task_id,
-        employee_id: user.id,
-        summary: reportData.summary,
-        difficulties: reportData.difficulties || null,
-        solutions: reportData.solutions || null,
-        recommendations: reportData.recommendations || null,
-        time_spent: reportData.time_spent && reportData.time_spent.toString().trim() !== '' && !isNaN(parseFloat(reportData.time_spent.toString())) 
-          ? parseFloat(reportData.time_spent.toString()) 
-          : null,
-        quality_rating: reportData.quality_rating && reportData.quality_rating.trim() !== '' ? reportData.quality_rating : null,
-        location: reportData.location || null,
-        attachments: reportData.attachments || [],
-        generated_report: generatedReport
-      };
+    const executiveSummary = buildExecutiveSummary({
+      taskTitle: reportData.task_title,
+      projectName: reportData.project_name,
+      employeeName,
+      deliveryStatus,
+      timeSpent: parsedTime,
+      qualityRating: reportData.quality_rating,
+      difficulties: reportData.difficulties,
+      solutions: reportData.solutions,
+      checklist,
+    });
 
-      console.log('Données à insérer en base:', insertData);
+    const insertData = {
+      task_id: reportData.task_id,
+      employee_id: user.id,
+      summary: reportData.summary.trim(),
+      difficulties: reportData.difficulties?.trim() || null,
+      solutions: reportData.solutions?.trim() || null,
+      recommendations: reportData.recommendations?.trim() || null,
+      time_spent: parsedTime,
+      quality_rating: reportData.quality_rating?.trim() || null,
+      delivery_status: deliveryStatus,
+      checklist: checklist as unknown as Json,
+      location: reportData.location?.trim() || null,
+      attachments: (reportData.attachments ?? []) as unknown as Json,
+      generated_report: executiveSummary,
+    };
 
-      const { data, error } = await supabase
-        .from('task_reports')
-        .insert(insertData)
-        .select()
-        .single();
+    const { data, error: insertError } = await supabase
+      .from('task_reports')
+      .insert(insertData)
+      .select()
+      .single();
 
-      if (error) {
-        console.error('Error creating task report in database:', error);
-        throw error;
-      }
-
-      console.log('Task report created successfully:', data);
-      await fetchTaskReports();
-      return data;
-    } catch (error) {
-      console.error('Error in createTaskReport:', error);
-      throw error;
+    if (insertError) {
+      console.error('Error creating task report:', insertError);
+      throw insertError;
     }
+
+    await fetchTaskReports();
+    return data;
   };
 
-  const generateAIReport = async (reportData: any): Promise<string> => {
-    try {
-      console.log('Calling generate-report function with data:', reportData);
-      
-       const response = await supabase.functions.invoke('generate-report', {
-        body: {
-          summary: reportData.summary,
-          difficulties: reportData.difficulties,
-          solutions: reportData.solutions,
-          recommendations: reportData.recommendations,
-          time_spent: reportData.time_spent,
-          quality_rating: reportData.quality_rating,
-          location: reportData.location,
-          task_title: reportData.task_title,
-          project_name: reportData.project_name,
-          employee_name: reportData.employee_name
-        }
-      });
+  const updateTaskReport = async (reportId: string, reportData: Partial<CreateReportInput>) => {
+    if (!user) return null;
 
-      console.log('Generate-report response:', response);
+    const parsedTime =
+      reportData.time_spent !== undefined &&
+      reportData.time_spent !== null &&
+      String(reportData.time_spent).trim() !== '' &&
+      !Number.isNaN(parseFloat(String(reportData.time_spent)))
+        ? parseFloat(String(reportData.time_spent))
+        : null;
 
-      if (response.error) {
-        console.error('Error calling generate-report function:', response.error);
-        return `Erreur lors de la génération du rapport IA: ${response.error.message}`;
-      }
+    const employeeName =
+      user.firstName && user.lastName
+        ? `${user.firstName} ${user.lastName}`
+        : user.username;
 
-      if (response.data?.warning) {
-        console.warn('Warning from generate-report:', response.data.warning);
-      }
+    const executiveSummary = buildExecutiveSummary({
+      taskTitle: reportData.task_title,
+      projectName: reportData.project_name,
+      employeeName,
+      deliveryStatus: reportData.delivery_status,
+      timeSpent: parsedTime,
+      qualityRating: reportData.quality_rating,
+      difficulties: reportData.difficulties,
+      solutions: reportData.solutions,
+      checklist: reportData.checklist,
+    });
 
-      const generatedReport = response.data?.generatedReport;
-      if (!generatedReport) {
-        console.error('No generatedReport in response:', response);
-        return 'Rapport IA non disponible - réponse vide du serveur.';
-      }
+    const { data, error: updateError } = await supabase
+      .from('task_reports')
+      .update({
+        summary: reportData.summary?.trim(),
+        difficulties: reportData.difficulties?.trim() || null,
+        solutions: reportData.solutions?.trim() || null,
+        recommendations: reportData.recommendations?.trim() || null,
+        time_spent: parsedTime,
+        quality_rating: reportData.quality_rating?.trim() || null,
+        delivery_status: reportData.delivery_status ?? 'conforme',
+        checklist: (reportData.checklist ?? []) as unknown as Json,
+        location: reportData.location?.trim() || null,
+        attachments: (reportData.attachments ?? []) as unknown as Json,
+        generated_report: executiveSummary,
+      })
+      .eq('id', reportId)
+      .select()
+      .single();
 
-      console.log('Successfully generated AI report, length:', generatedReport.length);
-      return generatedReport;
-    } catch (error) {
-      console.error('Error generating AI report:', error);
-      return `Erreur technique lors de la génération du rapport IA: ${error.message}`;
+    if (updateError) {
+      console.error('Error updating task report:', updateError);
+      throw updateError;
     }
+
+    await fetchTaskReports();
+    return data;
+  };
+
+  const reviewTaskReport = async (
+    reportId: string,
+    status: 'valide' | 'revision_demandee',
+    comment?: string
+  ): Promise<boolean> => {
+    if (!user) return false;
+
+    const { error: reviewError } = await supabase
+      .from('task_reports')
+      .update({
+        review_status: status,
+        reviewed_by: user.id,
+        reviewed_at: new Date().toISOString(),
+        reviewer_comment: comment?.trim() || null,
+      })
+      .eq('id', reportId);
+
+    if (reviewError) {
+      console.error('Error reviewing task report:', reviewError);
+      return false;
+    }
+
+    await fetchTaskReports();
+    return true;
   };
 
   useEffect(() => {
-    if (user) {
+    if (userId) {
       fetchTaskReports();
     }
-  }, [user]);
+  }, [userId, fetchTaskReports]);
 
   return {
     reports,
     isLoading,
     error,
     createTaskReport,
-    refreshReports: fetchTaskReports
+    updateTaskReport,
+    reviewTaskReport,
+    refreshReports: fetchTaskReports,
   };
 };
