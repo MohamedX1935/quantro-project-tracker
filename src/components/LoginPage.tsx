@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -10,6 +10,7 @@ import { useAuth } from '@/contexts/AuthContext';
 const LoginPage = () => {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const { login } = useAuth();
@@ -50,7 +51,7 @@ const LoginPage = () => {
           </h1>
           <p className="max-w-md text-[15px] leading-relaxed text-[#A8A29A]">
             Un outil de coordination conçu pour les équipes qui livrent sur le terrain comme au bureau :
-            affectations claires, planning hebdomadaire et comptes rendus structurés.
+            affectations par spécialité, planning multi-vues et rapports d’intervention validés.
           </p>
         </div>
 
@@ -60,12 +61,12 @@ const LoginPage = () => {
             <p className="mt-1.5 text-sm text-[#D7D2CA]">Échéances, priorités et suivi par site</p>
           </div>
           <div>
-            <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#7C7770]">02 · Délais</p>
-            <p className="mt-1.5 text-sm text-[#D7D2CA]">Prolongations tracées et validées</p>
+            <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#7C7770]">02 · Planning</p>
+            <p className="mt-1.5 text-sm text-[#D7D2CA]">Vues jour, semaine, mois et prolongations</p>
           </div>
           <div>
             <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#7C7770]">03 · Rapports</p>
-            <p className="mt-1.5 text-sm text-[#D7D2CA]">Pièces jointes et export Word (.docx)</p>
+            <p className="mt-1.5 text-sm text-[#D7D2CA]">Photos intégrées, visa et exports PDF / Word</p>
           </div>
         </div>
       </div>
@@ -117,17 +118,28 @@ const LoginPage = () => {
               >
                 Mot de passe
               </Label>
-              <Input
-                id="password"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                required
-                disabled={isLoading}
-                className="h-11 rounded-[5px] border-[#D6D1C7] bg-white px-3.5 text-[#181715] placeholder:text-[#9A948C] focus-visible:border-[#181715] focus-visible:ring-[#C84B31]"
-              />
+              <div className="relative">
+                <Input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  required
+                  disabled={isLoading}
+                  className="h-11 rounded-[5px] border-[#D6D1C7] bg-white px-3.5 pr-10 text-[#181715] placeholder:text-[#9A948C] focus-visible:border-[#181715] focus-visible:ring-[#C84B31]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  tabIndex={-1}
+                  aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8E8982] hover:text-[#181715]"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
 
             {error && (

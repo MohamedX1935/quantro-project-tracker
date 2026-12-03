@@ -22,8 +22,7 @@ import {
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
-import { useAuth } from "@/contexts/AuthContext";
-import { useTaskReports, type TaskReport } from "@/hooks/useTaskReports";
+import type { TaskReport } from "@/hooks/useTaskReports";
 import { notifyStatsChanged } from "@/hooks/useAdminStats";
 import {
   DELIVERY_META,
@@ -31,11 +30,19 @@ import {
   formatTimeSpent,
   REVIEW_META,
 } from "@/lib/reportFormatters";
-import { exportReportToDocx, exportReportToPdf } from "@/lib/reportExporters";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import { cn } from "@/lib/utils";
 
 interface ProjectTaskActionsProps {
   task: any;
+  taskReport?: TaskReport;
+  canManage: boolean;
+  onReviewReport: (
+    reportId: string,
+    status: "valide" | "revision_demandee",
+    comment?: string,
+    options?: { taskId?: string; closeTask?: boolean }
+  ) => Promise<boolean>;
   onTaskDeleted: (taskId: string) => void;
   onTaskClosed: (taskId: string) => void;
   onTaskReopened?: (taskId: string) => void;
@@ -43,15 +50,17 @@ interface ProjectTaskActionsProps {
 
 const ProjectTaskActions = ({
   task,
+  taskReport,
+  canManage,
+  onReviewReport,
   onTaskDeleted,
   onTaskClosed,
   onTaskReopened,
 }: ProjectTaskActionsProps) => {
-  const { user } = useAuth();
-  const isAdmin = user?.role === "admin" || user?.role === "root";
-
   const [isDeleting, setIsDeleting] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
+  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
+  const [isCloseConfirmOpen, setIsCloseConfirmOpen] = useState(false);
   const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
   const [exporting, setExporting] = useState<"pdf" | "docx" | null>(null);
 
@@ -60,18 +69,11 @@ const ProjectTaskActions = ({
   const [showRevisionInput, setShowRevisionInput] = useState(false);
   const [revisionComment, setRevisionComment] = useState("");
 
-  const { reports, reviewTaskReport } = useTaskReports();
-
-  // Toujours lire la version la plus récente du rapport depuis le hook
-  const taskReport: TaskReport | undefined = reports.find(
-    (report) => report.task_id === task.id
+  const hasUnvalidatedReport = Boolean(
+    taskReport && taskReport.review_status !== "valide"
   );
 
-  const handleDeleteTask = async () => {
-    if (!window.confirm("Êtes-vous sûr de vouloir supprimer cette tâche ?")) {
-      return;
-    }
-
+  const handleConfirmDeleteTask = async () => {
     setIsDeleting(true);
     try {
       const { error } = await supabase
@@ -83,15 +85,16 @@ const ProjectTaskActions = ({
 
       onTaskDeleted(task.id);
       notifyStatsChanged();
+      setIsDeleteConfirmOpen(false);
       toast({
         title: "Tâche supprimée",
-        description: "La tâche a été supprimée avec succès.",
+        description: `La tâche « ${task.title} » a été supprimée.`,
       });
     } catch (error) {
       console.error("Error deleting task:", error);
       toast({
         title: "Erreur",
-        description: "Impossible de supprimer la tâche.",
+        description: "Impossible de supprimer cette tâche.",
         variant: "destructive",
       });
     } finally {
@@ -99,27 +102,17 @@ const ProjectTaskActions = ({
     }
   };
 
-  const handleCloseTask = async () => {
-    const hasUnvalidatedReport =
-      taskReport && taskReport.review_status !== "valide";
-
-    const confirmMessage = hasUnvalidatedReport
-      ? "Clôturer cette tâche et valider automatiquement son rapport associé ?"
-      : "Êtes-vous sûr de vouloir clôturer cette tâche ?";
-
-    if (!window.confirm(confirmMessage)) {
-      return;
-    }
-
+  const handleConfirmCloseTask = async () => {
     setIsClosing(true);
     try {
       if (hasUnvalidatedReport && taskReport) {
-        const ok = await reviewTaskReport(taskReport.id, "valide", undefined, {
+        const ok = await onReviewReport(taskReport.id, "valide", undefined, {
           taskId: task.id,
           closeTask: true,
         });
         if (!ok) throw new Error("Validation impossible");
         onTaskClosed(task.id);
+        setIsCloseConfirmOpen(false);
         toast({
           title: "Tâche clôturée et rapport validé",
           description: `La tâche est clôturée et le rapport ${taskReport.reference_code || ""} porte le visa direction.`,
@@ -137,16 +130,17 @@ const ProjectTaskActions = ({
 
         onTaskClosed(task.id);
         notifyStatsChanged();
+        setIsCloseConfirmOpen(false);
         toast({
           title: "Tâche clôturée",
-          description: "La tâche a été clôturée par l'administrateur.",
+          description: "La tâche a été clôturée avec succès.",
         });
       }
     } catch (error) {
       console.error("Error closing task:", error);
       toast({
         title: "Erreur",
-        description: "Impossible de clôturer la tâche.",
+        description: "Impossible de clôturer cette tâche.",
         variant: "destructive",
       });
     } finally {
@@ -157,7 +151,7 @@ const ProjectTaskActions = ({
   const handleApproveFromModal = async (closeTaskToo: boolean) => {
     if (!taskReport) return;
     setIsReviewing(true);
-    const ok = await reviewTaskReport(taskReport.id, "valide", undefined, {
+    const ok = await onReviewReport(taskReport.id, "valide", undefined, {
       taskId: task.id,
       closeTask: closeTaskToo,
     });
@@ -192,7 +186,7 @@ const ProjectTaskActions = ({
     }
 
     setIsReviewing(true);
-    const ok = await reviewTaskReport(
+    const ok = await onReviewReport(
       taskReport.id,
       "revision_demandee",
       revisionComment,
@@ -226,14 +220,16 @@ const ProjectTaskActions = ({
     setIsReportDialogOpen(true);
   };
 
+  // Lazy-load jsPDF / docx uniquement au clic d'export
   const handleDownload = async (format: "pdf" | "docx") => {
     if (!taskReport) return;
     setExporting(format);
     try {
+      const exporters = await import("@/lib/reportExporters");
       const fileName =
         format === "pdf"
-          ? await exportReportToPdf(taskReport)
-          : await exportReportToDocx(taskReport);
+          ? await exporters.exportReportToPdf(taskReport)
+          : await exporters.exportReportToDocx(taskReport);
       toast({
         title: "Export réussi",
         description: `Fichier ${fileName} téléchargé.`,
@@ -276,36 +272,66 @@ const ProjectTaskActions = ({
           </Button>
         )}
 
-        {task.status === "Terminé" && !task.closed_by_admin && (
+        {canManage && task.status === "Terminé" && !task.closed_by_admin && (
           <Button
             variant="outline"
             size="sm"
-            onClick={handleCloseTask}
+            onClick={() => setIsCloseConfirmOpen(true)}
             disabled={isClosing}
             className="h-8 rounded-[5px] border-[#CBE1D5] bg-[#EAF3EE] px-2.5 text-xs font-medium text-[#1E5641] hover:bg-[#D7EBE0]"
           >
             <Lock className="mr-1.5 h-3.5 w-3.5" />
-            {isClosing
-              ? "Validation..."
-              : taskReport && taskReport.review_status !== "valide"
-              ? "Valider & clôturer"
-              : "Clôturer"}
+            {hasUnvalidatedReport ? "Valider & clôturer" : "Clôturer"}
           </Button>
         )}
 
-        {!task.closed_by_admin && (
+        {canManage && !task.closed_by_admin && (
           <Button
             variant="outline"
             size="sm"
-            onClick={handleDeleteTask}
+            onClick={() => setIsDeleteConfirmOpen(true)}
             disabled={isDeleting}
             className="h-8 rounded-[5px] border-[#E8B4A8] bg-white px-2.5 text-xs font-medium text-[#8F2816] hover:bg-[#FCECE9]"
+            title="Supprimer la tâche"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
         )}
       </div>
 
+      {/* Modale confirmation clôture / validation */}
+      <ConfirmDialog
+        open={isCloseConfirmOpen}
+        onOpenChange={setIsCloseConfirmOpen}
+        title={
+          hasUnvalidatedReport
+            ? "Valider le rapport et clôturer la tâche ?"
+            : "Clôturer cette tâche ?"
+        }
+        description={
+          hasUnvalidatedReport
+            ? `La tâche « ${task.title} » sera marquée comme clôturée et son rapport associé (${taskReport?.reference_code || "rapport"}) recevra automatiquement votre visa de validation.`
+            : `La tâche « ${task.title} » sera définitivement clôturée et verrouillée.`
+        }
+        confirmLabel={hasUnvalidatedReport ? "Valider & clôturer" : "Clôturer la tâche"}
+        variant="success"
+        isLoading={isClosing}
+        onConfirm={handleConfirmCloseTask}
+      />
+
+      {/* Modale confirmation suppression */}
+      <ConfirmDialog
+        open={isDeleteConfirmOpen}
+        onOpenChange={setIsDeleteConfirmOpen}
+        title="Supprimer cette tâche ?"
+        description={`Vous êtes sur le point de supprimer définitivement la tâche « ${task.title} ». Cette action est irréversible.`}
+        confirmLabel="Supprimer la tâche"
+        variant="destructive"
+        isLoading={isDeleting}
+        onConfirm={handleConfirmDeleteTask}
+      />
+
+      {/* Modale de consultation / validation du rapport */}
       <Dialog open={isReportDialogOpen} onOpenChange={setIsReportDialogOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto rounded-[6px] border-[#DDD8CE] bg-white sm:max-w-3xl">
           <DialogHeader className="border-b border-[#EFECE6] pb-3">
@@ -451,8 +477,8 @@ const ProjectTaskActions = ({
                 </div>
               )}
 
-              {/* Zone Visa & Validation Direction directement depuis le projet */}
-              {isAdmin && (
+              {/* Zone Visa & Validation — visible uniquement pour le responsable du projet ou root */}
+              {canManage && (
                 <div className="rounded-[6px] border border-[#DDD8CE] bg-[#FAF9F6] p-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -467,36 +493,22 @@ const ProjectTaskActions = ({
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       {taskReport.review_status !== "valide" && (
-                        <>
-                          {!task.closed_by_admin ? (
-                            <Button
-                              size="sm"
-                              disabled={isReviewing}
-                              onClick={() => handleApproveFromModal(true)}
-                              className="h-8 rounded-[5px] bg-[#1E5641] text-xs font-medium text-[#F6F4EF] hover:bg-[#174332]"
-                            >
-                              <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
-                              Valider & clôturer
-                            </Button>
-                          ) : (
-                            <Button
-                              size="sm"
-                              disabled={isReviewing}
-                              onClick={() => handleApproveFromModal(false)}
-                              className="h-8 rounded-[5px] bg-[#1E5641] text-xs font-medium text-[#F6F4EF] hover:bg-[#174332]"
-                            >
-                              <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
-                              Valider le rapport
-                            </Button>
-                          )}
-                        </>
+                        <Button
+                          size="sm"
+                          disabled={isReviewing}
+                          onClick={() => handleApproveFromModal(!task.closed_by_admin)}
+                          className="h-8 rounded-[5px] bg-[#1E5641] text-xs font-medium text-[#F6F4EF] hover:bg-[#174332]"
+                        >
+                          <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                          {!task.closed_by_admin ? "Valider & clôturer" : "Valider le rapport"}
+                        </Button>
                       )}
 
                       {taskReport.review_status === "valide" && !task.closed_by_admin && (
                         <Button
                           size="sm"
                           disabled={isClosing}
-                          onClick={handleCloseTask}
+                          onClick={() => setIsCloseConfirmOpen(true)}
                           className="h-8 rounded-[5px] bg-[#181715] text-xs font-medium text-[#F6F4EF] hover:bg-[#C84B31]"
                         >
                           <Lock className="mr-1.5 h-3.5 w-3.5" />

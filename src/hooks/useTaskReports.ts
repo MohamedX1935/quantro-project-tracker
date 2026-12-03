@@ -45,6 +45,7 @@ export interface TaskReport {
       id: string;
       name: string;
       location: string | null;
+      created_by: string | null;
     };
   };
   employee?: {
@@ -103,7 +104,8 @@ export const useTaskReports = () => {
             projects!project_tasks_project_id_fkey (
               id,
               name,
-              location
+              location,
+              created_by
             )
           )
         `);
@@ -184,6 +186,7 @@ export const useTaskReports = () => {
               id: row.project_tasks?.projects?.id || '',
               name: row.project_tasks?.projects?.name || 'Projet non défini',
               location: row.project_tasks?.projects?.location ?? null,
+              created_by: row.project_tasks?.projects?.created_by ?? null,
             },
           },
           employee: emp

@@ -141,7 +141,12 @@ const Index = () => {
     const employeeNav: NavItem[] = [
       { id: "tasks", label: "Mes tâches", icon: CheckSquare },
       { id: "extensions", label: "Prolongations", icon: Clock },
-      { id: "reports", label: "Mes rapports", icon: FileText },
+      {
+        id: "reports",
+        label: "Mes rapports",
+        icon: FileText,
+        badge: stats.employeeRevisionReports,
+      },
     ];
     const meta = EMPLOYEE_META[employeeTab];
 
@@ -366,8 +371,8 @@ const Index = () => {
                     },
                     {
                       id: "planning",
-                      label: "Consulter le planning de la semaine",
-                      meta: "Vue 7 jours",
+                      label: "Consulter le planning opérationnel",
+                      meta: "Vues jour, semaine et mois",
                     },
                     {
                       id: "extensions",
@@ -376,8 +381,8 @@ const Index = () => {
                     },
                     {
                       id: "reports",
-                      label: "Lire et exporter les rapports Word",
-                      meta: `${stats.reportsGenerated} rapport(s)`,
+                      label: "Valider et exporter les rapports (PDF / Word)",
+                      meta: `${stats.reportsGenerated} rapport(s) · ${stats.pendingReports} à valider`,
                     },
                   ].map((item) => (
                     <button

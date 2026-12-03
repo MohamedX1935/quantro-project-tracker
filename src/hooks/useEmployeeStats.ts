@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { STATS_CHANGED_EVENT } from '@/hooks/useAdminStats';
 
 export interface EmployeeProject {
   id: string;
@@ -7,15 +8,15 @@ export interface EmployeeProject {
   description: string;
   deadline: string;
   priority: string;
-  location?: string;
+  location?: string | null;
 }
 
 export interface EmployeeTask {
   id: string;
   title: string;
-  description?: string;
+  description?: string | null;
   status: string;
-  deadline: string;
+  deadline: string | null;
   project_name: string;
   project_id: string;
 }
@@ -28,140 +29,118 @@ export interface EmployeeStats {
   activeTasksCount: number;
 }
 
+const EMPTY_STATS: EmployeeStats = {
+  isActive: false,
+  assignedProjects: [],
+  completedTasks: [],
+  totalHours: 0,
+  activeTasksCount: 0,
+};
+
 export const useEmployeeStats = (employeeId?: string) => {
-  const [stats, setStats] = useState<EmployeeStats>({
-    isActive: false,
-    assignedProjects: [],
-    completedTasks: [],
-    totalHours: 0,
-    activeTasksCount: 0
-  });
-  const [isLoading, setIsLoading] = useState(true);
+  const [stats, setStats] = useState<EmployeeStats>(EMPTY_STATS);
+  const [isLoading, setIsLoading] = useState(Boolean(employeeId));
   const [error, setError] = useState<string | null>(null);
 
-  const fetchEmployeeStats = async (empId: string) => {
+  const fetchEmployeeStats = useCallback(async (empId: string) => {
     setIsLoading(true);
     setError(null);
 
     try {
-      // 1. Récupérer toutes les tâches de l'employé
-      const { data: allTasks, error: tasksError } = await supabase
-        .from('project_tasks')
-        .select(`
-          id,
-          project_id,
-          title,
-          description,
-          status,
-          deadline,
-          priority,
-          closed_by_admin
-        `)
-        .eq('assignee_id', empId);
+      const [tasksRes, assignmentsRes, reportsRes] = await Promise.all([
+        supabase
+          .from('project_tasks')
+          .select('id, project_id, title, description, status, deadline, priority, closed_by_admin')
+          .eq('assignee_id', empId),
+        supabase
+          .from('project_assignments')
+          .select('project_id')
+          .eq('employee_id', empId),
+        supabase
+          .from('task_reports')
+          .select('time_spent')
+          .eq('employee_id', empId),
+      ]);
 
-      if (tasksError) {
-        throw new Error('Erreur lors de la récupération des tâches');
-      }
+      if (tasksRes.error) throw new Error('Erreur lors de la récupération des tâches');
 
-      // 2. Extraire les project_id uniques et récupérer les projets
-      const projectIds = [...new Set(allTasks?.map(task => task.project_id).filter(Boolean) || [])];
-      let projects: any[] = [];
-      
-      if (projectIds.length > 0) {
-        const { data: projectsData, error: projectsError } = await supabase
+      const allTasks = tasksRes.data ?? [];
+      const assignments = assignmentsRes.data ?? [];
+      const reportsData = reportsRes.data ?? [];
+
+      // Fusionner les projets assignés (project_assignments) ET les projets où l'employé a des tâches
+      const uniqueProjectIds = Array.from(
+        new Set([
+          ...assignments.map((a) => a.project_id),
+          ...allTasks.map((t) => t.project_id),
+        ].filter(Boolean))
+      );
+
+      let projects: EmployeeProject[] = [];
+      if (uniqueProjectIds.length > 0) {
+        const { data: projectsData } = await supabase
           .from('projects')
           .select('id, name, description, deadline, priority, location')
-          .in('id', projectIds);
-
-        if (projectsError) {
-          console.error('Erreur lors de la récupération des projets:', projectsError);
-        } else {
-          projects = projectsData || [];
-        }
+          .in('id', uniqueProjectIds);
+        projects = projectsData ?? [];
       }
 
-      // 3. Construire la map des projets par ID
-      const projectsById = new Map(projects.map(project => [project.id, project]));
-      
-      // 4. Construire les projets assignés (uniques)
-      const uniqueProjectIds = new Set(allTasks?.map(task => task.project_id).filter(Boolean) || []);
-      const assignedProjects = Array.from(uniqueProjectIds)
-        .map(projectId => projectsById.get(projectId))
-        .filter(Boolean);
+      const projectsById = new Map(projects.map((p) => [p.id, p]));
 
-      // 5. Construire les tâches terminées avec les noms des projets
-      const completedTasks = allTasks?.filter(task => task.status === 'Terminé').map(task => ({
-        id: task.id,
-        title: task.title,
-        description: task.description,
-        status: task.status,
-        deadline: task.deadline,
-        project_name: projectsById.get(task.project_id)?.name || 'Projet supprimé',
-        project_id: task.project_id
-      })) || [];
+      const assignedProjects = uniqueProjectIds
+        .map((projectId) => projectsById.get(projectId))
+        .filter((p): p is EmployeeProject => Boolean(p));
 
-      // 6. Calculer les tâches actives
-      const activeTasks = allTasks?.filter(task => 
-        task.status !== 'Terminé' && !task.closed_by_admin
-      ) || [];
+      const completedTasks: EmployeeTask[] = allTasks
+        .filter((task) => task.status === 'Terminé')
+        .map((task) => ({
+          id: task.id,
+          title: task.title,
+          description: task.description,
+          status: task.status,
+          deadline: task.deadline,
+          project_name: projectsById.get(task.project_id)?.name || 'Projet supprimé',
+          project_id: task.project_id,
+        }));
 
-      const activeTasksCount = activeTasks.length;
-      const isActive = activeTasksCount > 0;
+      const activeTasksCount = allTasks.filter(
+        (task) => task.status !== 'Terminé' && !task.closed_by_admin
+      ).length;
 
-      // 7. Récupérer les heures totales depuis les rapports de tâches
-      const { data: reportsData, error: reportsError } = await supabase
-        .from('task_reports')
-        .select('time_spent')
-        .eq('employee_id', empId);
-
-      if (reportsError) {
-        console.error('Erreur lors de la récupération des rapports:', reportsError);
-      }
-
-      const totalHours = reportsData?.reduce((total, report) => {
+      const totalHours = reportsData.reduce((total, report) => {
         const timeSpent = parseFloat(report.time_spent?.toString() || '0');
-        return total + (isNaN(timeSpent) ? 0 : timeSpent);
-      }, 0) || 0;
+        return total + (Number.isNaN(timeSpent) ? 0 : timeSpent);
+      }, 0);
 
-      // 8. Construire l'objet des statistiques
-      const stats: EmployeeStats = {
-        isActive,
+      setStats({
+        isActive: activeTasksCount > 0,
         assignedProjects,
         completedTasks,
         totalHours,
-        activeTasksCount
-      };
-
-      setStats(stats);
-
-    } catch (error) {
-      console.error('Error fetching employee stats:', error);
-      setError('Erreur lors du chargement des statistiques de l\'employé');
+        activeTasksCount,
+      });
+    } catch (err) {
+      console.error('Error fetching employee stats:', err);
+      setError("Erreur lors du chargement des statistiques de l'employé");
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (employeeId) {
       fetchEmployeeStats(employeeId);
     } else {
-      setStats({
-        isActive: false,
-        assignedProjects: [],
-        completedTasks: [],
-        totalHours: 0,
-        activeTasksCount: 0
-      });
+      setStats(EMPTY_STATS);
       setIsLoading(false);
     }
-  }, [employeeId]);
+  }, [employeeId, fetchEmployeeStats]);
 
   return {
     stats,
     isLoading,
     error,
-    refreshStats: () => employeeId && fetchEmployeeStats(employeeId)
+    refreshStats: () => (employeeId ? fetchEmployeeStats(employeeId) : undefined),
   };
 };
 
@@ -171,101 +150,80 @@ export const useAllEmployeesStats = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchAllEmployeesStats = async () => {
+  const fetchAllEmployeesStats = useCallback(async () => {
     setIsLoading(true);
     setError(null);
 
     try {
-      // Récupérer tous les employés
-      const { data: employees, error: employeesError } = await supabase
-        .from('app_users')
-        .select('id, username')
-        .eq('role', 'employee');
+      const [employeesRes, tasksRes, assignmentsRes, reportsRes] = await Promise.all([
+        supabase.from('app_users').select('id, username').eq('role', 'employee'),
+        supabase
+          .from('project_tasks')
+          .select('id, project_id, assignee_id, title, description, status, deadline, priority, closed_by_admin'),
+        supabase.from('project_assignments').select('project_id, employee_id'),
+        supabase.from('task_reports').select('employee_id, time_spent'),
+      ]);
 
-      if (employeesError) throw employeesError;
+      if (employeesRes.error) throw employeesRes.error;
+      if (tasksRes.error) throw tasksRes.error;
 
-      if (!employees) return;
+      const employees = employeesRes.data ?? [];
+      const allTasks = tasksRes.data ?? [];
+      const allAssignments = assignmentsRes.data ?? [];
+      const allReports = reportsRes.data ?? [];
 
-      // Récupérer toutes les tâches
-      const { data: allTasks, error: tasksError } = await supabase
-        .from('project_tasks')
-        .select(`
-          id,
-          project_id,
-          assignee_id,
-          title,
-          description,
-          status,
-          deadline,
-          priority,
-          closed_by_admin
-        `);
+      const allProjectIds = Array.from(
+        new Set([
+          ...allAssignments.map((a) => a.project_id),
+          ...allTasks.map((t) => t.project_id),
+        ].filter(Boolean))
+      );
 
-      if (tasksError) throw tasksError;
-
-      // Récupérer tous les projets nécessaires
-      const allProjectIds = [...new Set(allTasks?.map(task => task.project_id).filter(Boolean) || [])];
-      let allProjects: any[] = [];
-      
+      let allProjects: EmployeeProject[] = [];
       if (allProjectIds.length > 0) {
-        const { data: projectsData, error: projectsError } = await supabase
+        const { data: projectsData } = await supabase
           .from('projects')
           .select('id, name, description, deadline, priority, location')
           .in('id', allProjectIds);
-
-        if (projectsError) {
-          console.error('Erreur lors de la récupération des projets:', projectsError);
-        } else {
-          allProjects = projectsData || [];
-        }
+        allProjects = projectsData ?? [];
       }
 
-      // Créer une map des projets par ID
-      const projectsById = new Map(allProjects.map(project => [project.id, project]));
-
-      // Récupérer tous les rapports de tâches
-      const { data: allReports, error: reportsError } = await supabase
-        .from('task_reports')
-        .select('employee_id, time_spent');
-
-      if (reportsError) {
-        console.error('Erreur lors de la récupération des rapports:', reportsError);
-      }
-
-      // Construire les statistiques pour chaque employé
+      const projectsById = new Map(allProjects.map((project) => [project.id, project]));
       const stats: Record<string, EmployeeStats> = {};
-      
+
       for (const employee of employees) {
-        // Tâches de cet employé
-        const employeeTasks = allTasks?.filter(task => task.assignee_id === employee.id) || [];
-        
-        // Tâches actives (non terminées et non fermées par admin)
-        const activeTasks = employeeTasks.filter(task => 
-          task.status !== 'Terminé' && !task.closed_by_admin
+        const employeeTasks = allTasks.filter((task) => task.assignee_id === employee.id);
+        const employeeAssigns = allAssignments.filter((a) => a.employee_id === employee.id);
+
+        const activeTasks = employeeTasks.filter(
+          (task) => task.status !== 'Terminé' && !task.closed_by_admin
         );
-        
-        // Projets uniques assignés à cet employé
-        const uniqueProjectIds = new Set(employeeTasks.map(task => task.project_id).filter(Boolean));
+
+        const uniqueProjectIds = new Set([
+          ...employeeAssigns.map((a) => a.project_id),
+          ...employeeTasks.map((t) => t.project_id),
+        ].filter(Boolean));
+
         const assignedProjects = Array.from(uniqueProjectIds)
-          .map(projectId => projectsById.get(projectId))
-          .filter(Boolean);
-        
-        // Tâches terminées avec nom du projet
-        const completedTasks = employeeTasks.filter(task => task.status === 'Terminé').map(task => ({
-          id: task.id,
-          title: task.title,
-          description: task.description,
-          status: task.status,
-          deadline: task.deadline,
-          project_name: projectsById.get(task.project_id)?.name || 'Projet supprimé',
-          project_id: task.project_id
-        }));
-        
-        // Heures totales de cet employé
-        const employeeReports = allReports?.filter(report => report.employee_id === employee.id) || [];
+          .map((projectId) => projectsById.get(projectId))
+          .filter((p): p is EmployeeProject => Boolean(p));
+
+        const completedTasks: EmployeeTask[] = employeeTasks
+          .filter((task) => task.status === 'Terminé')
+          .map((task) => ({
+            id: task.id,
+            title: task.title,
+            description: task.description,
+            status: task.status,
+            deadline: task.deadline,
+            project_name: projectsById.get(task.project_id)?.name || 'Projet supprimé',
+            project_id: task.project_id,
+          }));
+
+        const employeeReports = allReports.filter((r) => r.employee_id === employee.id);
         const totalHours = employeeReports.reduce((total, report) => {
           const timeSpent = parseFloat(report.time_spent?.toString() || '0');
-          return total + (isNaN(timeSpent) ? 0 : timeSpent);
+          return total + (Number.isNaN(timeSpent) ? 0 : timeSpent);
         }, 0);
 
         stats[employee.id] = {
@@ -273,28 +231,35 @@ export const useAllEmployeesStats = () => {
           assignedProjects,
           completedTasks,
           totalHours,
-          activeTasksCount: activeTasks.length
+          activeTasksCount: activeTasks.length,
         };
       }
 
       setEmployeesStats(stats);
-
-    } catch (error) {
-      console.error('Error fetching all employees stats:', error);
+    } catch (err) {
+      console.error('Error fetching all employees stats:', err);
       setError('Erreur lors du chargement des statistiques des employés');
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchAllEmployeesStats();
-  }, []);
+  }, [fetchAllEmployeesStats]);
+
+  useEffect(() => {
+    const handler = () => {
+      fetchAllEmployeesStats();
+    };
+    window.addEventListener(STATS_CHANGED_EVENT, handler);
+    return () => window.removeEventListener(STATS_CHANGED_EVENT, handler);
+  }, [fetchAllEmployeesStats]);
 
   return {
     employeesStats,
     isLoading,
     error,
-    refreshStats: fetchAllEmployeesStats
+    refreshStats: fetchAllEmployeesStats,
   };
 };

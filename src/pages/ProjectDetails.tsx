@@ -1,14 +1,21 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/progress";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Calendar, MapPin, Users, User, Plus, X, ArrowLeft, Check, Loader2, Pencil, Clock } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Calendar, MapPin, Users, User, Plus, X, ArrowLeft, Check, Loader2, Pencil, Clock, Eye } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProjects } from "@/contexts/ProjectContext";
+import { useTaskReports } from "@/hooks/useTaskReports";
 import { supabase } from "@/integrations/supabase/client";
 import ProjectTaskActions from "@/components/ProjectTaskActions";
 import { EmployeeSpecialtyPicker } from "@/components/EmployeeSpecialtyPicker";
@@ -63,12 +70,34 @@ const ProjectDetails = () => {
   const lastFocusedTaskRef = useRef<string | null>(null);
   const { users, user } = useAuth();
   const { projects, updateProject, isLoading: projectsLoading } = useProjects();
+  // Charger les rapports UNE seule fois pour toutes les tâches (évite le N+1)
+  const { reports, reviewTaskReport } = useTaskReports();
+
+  const reportsByTaskId = useMemo(
+    () => new Map(reports.map((r) => [r.task_id, r])),
+    [reports]
+  );
+
+  // Protéger la route dossier projet contre un accès direct employé
+  useEffect(() => {
+    if (user && user.role === 'employee') {
+      navigate('/', { replace: true });
+    }
+  }, [user, navigate]);
 
   // Vérifier s'il y a un taskId ou une origine (from=reports|extensions) dans l'URL
   const taskIdFromUrl = searchParams.get('taskId');
   const fromParam = searchParams.get('from');
 
   const project = projects.find(p => p.id === projectId);
+  const canManage = Boolean(
+    user && project && (user.role === 'root' || project.created_by === user.id)
+  );
+  const ownerUser = project ? users.find((u) => u.id === project.created_by) : undefined;
+  const ownerDisplayName =
+    ownerUser?.firstName && ownerUser?.lastName
+      ? `${ownerUser.firstName} ${ownerUser.lastName}`
+      : ownerUser?.username || 'Administrateur';
 
   // Filtrer les employés disponibles pour assignation
   const availableEmployees = users.filter(user => 
@@ -620,6 +649,15 @@ const ProjectDetails = () => {
 
       {/* Main Content */}
       <main className="mx-auto max-w-[1360px] px-4 py-8 sm:px-8">
+        {!canManage && (
+          <div className="mb-6 flex items-center gap-3 rounded-[6px] border border-[#DDD8CE] bg-[#EFECE6] px-4 py-3 text-xs text-[#44403B]">
+            <Eye className="h-4 w-4 shrink-0 text-[#C84B31]" />
+            <span>
+              <strong>Mode consultation uniquement</strong> — Ce projet est piloté par{" "}
+              <strong>{ownerDisplayName}</strong>. Seul son responsable ou un super-administrateur peut le modifier, gérer l’équipe ou clôturer ses tâches.
+            </span>
+          </div>
+        )}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
           <TabsList className="inline-flex h-10 rounded-[5px] border border-[#DDD8CE] bg-[#EFECE6] p-1">
             <TabsTrigger value="overview" className="rounded-[4px] text-xs font-medium data-[state=active]:bg-white data-[state=active]:text-[#181715] data-[state=active]:shadow-none">
@@ -673,15 +711,17 @@ const ProjectDetails = () => {
                   <CardTitle className="font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-[#6E6963]">
                     Informations clés
                   </CardTitle>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleOpenEditProject}
-                    className="h-7 rounded-[4px] border-[#D6D1C7] bg-white px-2.5 text-xs font-medium text-[#181715] hover:bg-[#EFECE6]"
-                  >
-                    <Pencil className="mr-1.5 h-3 w-3 text-[#C84B31]" />
-                    Modifier
-                  </Button>
+                  {canManage && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleOpenEditProject}
+                      className="h-7 rounded-[4px] border-[#D6D1C7] bg-white px-2.5 text-xs font-medium text-[#181715] hover:bg-[#EFECE6]"
+                    >
+                      <Pencil className="mr-1.5 h-3 w-3 text-[#C84B31]" />
+                      Modifier
+                    </Button>
+                  )}
                 </CardHeader>
                 <CardContent className="space-y-3 pt-4 text-sm text-[#44403B]">
                   <div className="flex items-center justify-between">
@@ -750,61 +790,67 @@ const ProjectDetails = () => {
                         </div>
                       </div>
                     </div>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => handleRemoveEmployee(employee.id)}
-                      className="rounded-[5px] border-[#E8B4A8] text-[#B43622] hover:bg-[#FCECE9]"
-                    >
-                      <X className="h-4 w-4" />
-                    </Button>
+                    {canManage && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleRemoveEmployee(employee.id)}
+                        className="rounded-[5px] border-[#E8B4A8] text-[#B43622] hover:bg-[#FCECE9]"
+                      >
+                        <X className="h-4 w-4" />
+                      </Button>
+                    )}
                   </div>
                 ))}
 
                 {assignedEmployees.length === 0 && (
                   <div className="col-span-2 rounded-[6px] border border-dashed border-[#D6D1C7] bg-white py-8 text-center text-sm text-[#6E6963]">
-                    Aucun employé assigné à ce projet. Sélectionnez des collaborateurs ci-dessous.
+                    Aucun employé assigné à ce projet.
                   </div>
                 )}
               </div>
             </div>
 
-            {/* Sélecteur par spécialité + disponibilité au survol */}
-            <div className="rounded-[6px] border border-[#DDD8CE] bg-white p-5">
-              <div className="mb-4 border-b border-[#EFECE6] pb-3">
-                <h4 className="font-display text-base font-semibold text-[#181715]">
-                  Ajouter ou retirer des membres par spécialité
-                </h4>
-                <p className="mt-0.5 text-xs text-[#6E6963]">
-                  Survolez un collaborateur pour consulter ses projets en cours, ses tâches actives et sa disponibilité.
-                </p>
+            {/* Sélecteur par spécialité + disponibilité au survol (uniquement pour le responsable ou root) */}
+            {canManage && (
+              <div className="rounded-[6px] border border-[#DDD8CE] bg-white p-5">
+                <div className="mb-4 border-b border-[#EFECE6] pb-3">
+                  <h4 className="font-display text-base font-semibold text-[#181715]">
+                    Ajouter ou retirer des membres par spécialité
+                  </h4>
+                  <p className="mt-0.5 text-xs text-[#6E6963]">
+                    Survolez un collaborateur pour consulter ses projets en cours, ses tâches actives et sa disponibilité.
+                  </p>
+                </div>
+                <EmployeeSpecialtyPicker
+                  employees={users.filter((u) => u.role === 'employee')}
+                  selectedIds={assignedEmployees.map((e) => e.id)}
+                  excludeProjectId={projectId}
+                  onToggleEmployee={(employee) => {
+                    const alreadyAssigned = assignedEmployees.some((e) => e.id === employee.id);
+                    if (alreadyAssigned) {
+                      handleRemoveEmployee(employee.id);
+                    } else {
+                      handleAssignEmployee(employee);
+                    }
+                  }}
+                />
               </div>
-              <EmployeeSpecialtyPicker
-                employees={users.filter((u) => u.role === 'employee')}
-                selectedIds={assignedEmployees.map((e) => e.id)}
-                excludeProjectId={projectId}
-                onToggleEmployee={(employee) => {
-                  const alreadyAssigned = assignedEmployees.some((e) => e.id === employee.id);
-                  if (alreadyAssigned) {
-                    handleRemoveEmployee(employee.id);
-                  } else {
-                    handleAssignEmployee(employee);
-                  }
-                }}
-              />
-            </div>
+            )}
           </TabsContent>
 
           <TabsContent value="tasks" className="space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg font-semibold text-[#181715]">Tâches du projet</h3>
-              <Button
-                onClick={() => setShowCreateTask(true)}
-                className="rounded-[5px] bg-[#181715] text-xs font-medium text-[#F6F4EF] hover:bg-[#C84B31]"
-              >
-                <Plus className="mr-1.5 h-4 w-4" />
-                Nouvelle tâche
-              </Button>
+              {canManage && (
+                <Button
+                  onClick={() => setShowCreateTask(true)}
+                  className="rounded-[5px] bg-[#181715] text-xs font-medium text-[#F6F4EF] hover:bg-[#C84B31]"
+                >
+                  <Plus className="mr-1.5 h-4 w-4" />
+                  Nouvelle tâche
+                </Button>
+              )}
             </div>
 
             <div className="space-y-3">
@@ -869,18 +915,23 @@ const ProjectDetails = () => {
                       </div>
 
                       <div className="flex shrink-0 items-center gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleOpenEditTask(task)}
-                          className="h-8 rounded-[5px] border-[#D6D1C7] bg-white px-2.5 text-xs font-medium text-[#181715] hover:bg-[#EFECE6]"
-                          title="Modifier la tâche"
-                        >
-                          <Pencil className="mr-1.5 h-3.5 w-3.5 text-[#C84B31]" />
-                          Modifier
-                        </Button>
+                        {canManage && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleOpenEditTask(task)}
+                            className="h-8 rounded-[5px] border-[#D6D1C7] bg-white px-2.5 text-xs font-medium text-[#181715] hover:bg-[#EFECE6]"
+                            title="Modifier la tâche"
+                          >
+                            <Pencil className="mr-1.5 h-3.5 w-3.5 text-[#C84B31]" />
+                            Modifier
+                          </Button>
+                        )}
                         <ProjectTaskActions
                           task={task}
+                          taskReport={reportsByTaskId.get(task.id)}
+                          canManage={canManage}
+                          onReviewReport={reviewTaskReport}
                           onTaskDeleted={handleTaskDeleted}
                           onTaskClosed={handleTaskClosed}
                           onTaskReopened={handleTaskReopened}
@@ -901,309 +952,333 @@ const ProjectDetails = () => {
           </TabsContent>
         </Tabs>
 
-        {showCreateTask && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#161513]/60 p-4">
-            <div className="w-full max-w-md rounded-[6px] border border-[#DDD8CE] bg-white p-6">
-              <h3 className="mb-4 font-display text-lg font-semibold text-[#181715]">
+        <Dialog open={showCreateTask} onOpenChange={setShowCreateTask}>
+          <DialogContent className="rounded-[6px] border-[#DDD8CE] bg-white sm:max-w-md">
+            <DialogHeader className="border-b border-[#EFECE6] pb-3">
+              <DialogTitle className="font-display text-lg text-[#181715]">
                 Créer une nouvelle tâche
-              </h3>
-              <form onSubmit={(e) => {
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#6E6963]">
+                Définissez les consignes, l’assignataire et l’échéance de la mission.
+              </DialogDescription>
+            </DialogHeader>
+            <form
+              onSubmit={(e) => {
                 e.preventDefault();
                 const formData = new FormData(e.target as HTMLFormElement);
                 const assigneeId = formData.get('assignee') as string;
-                const assignee = assignedEmployees.find(emp => emp.id === assigneeId) || null;
+                const assignee = assignedEmployees.find((emp) => emp.id === assigneeId) || null;
                 handleCreateTask({
                   title: formData.get('title'),
                   description: formData.get('description'),
                   assignee,
                   priority: formData.get('priority'),
-                  deadline: formData.get('deadline')
+                  deadline: formData.get('deadline'),
                 });
-              }}>
-                <div className="space-y-4">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">Titre</label>
-                    <input name="title" required className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]" />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">Description</label>
-                    <textarea name="description" className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]" rows={3} />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">Assigné à</label>
-                    <select name="assignee" className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]">
-                      <option value="">Non assigné</option>
-                      {assignedEmployees.map(employee => (
-                        <option key={employee.id} value={employee.id}>
-                          {employee.firstName && employee.lastName
-                            ? `${employee.firstName} ${employee.lastName}`
-                            : employee.username}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">Priorité</label>
-                    <select name="priority" className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]">
-                      <option value="basse">Basse</option>
-                      <option value="moyenne">Moyenne</option>
-                      <option value="haute">Haute</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
-                      Échéance
-                    </label>
-                    <input
-                      name="deadline"
-                      type="date"
-                      max={project.deadline}
-                      className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
-                    />
-                    <p className="mt-1 font-mono text-[11px] text-[#6E6963]">
-                      Max : {new Date(project.deadline).toLocaleDateString('fr-FR')} (échéance du projet)
-                    </p>
-                  </div>
-                </div>
-                <div className="mt-6 flex justify-end gap-2">
-                  <Button type="button" variant="outline" onClick={() => setShowCreateTask(false)} className="rounded-[5px] border-[#D6D1C7]">
-                    Annuler
-                  </Button>
-                  <Button type="submit" className="rounded-[5px] bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]">
-                    Créer la tâche
-                  </Button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
-
-        {editingTask && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#161513]/60 p-4">
-            <div className="w-full max-w-md rounded-[6px] border border-[#DDD8CE] bg-white p-6">
-              <div className="mb-4 flex items-center justify-between border-b border-[#EFECE6] pb-3">
-                <h3 className="font-display text-lg font-semibold text-[#181715]">
-                  Modifier la tâche
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setEditingTask(null)}
-                  className="rounded p-1 text-[#8E8982] hover:bg-[#EFECE6] hover:text-[#181715]"
-                  aria-label="Fermer"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+              }}
+              className="space-y-4 pt-1"
+            >
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                  Titre *
+                </label>
+                <input
+                  name="title"
+                  required
+                  className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                />
               </div>
-              <form onSubmit={handleUpdateTask} className="space-y-4">
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                  Description
+                </label>
+                <textarea
+                  name="description"
+                  className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                  rows={3}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                  Assigné à
+                </label>
+                <select
+                  name="assignee"
+                  className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                >
+                  <option value="">Non assigné</option>
+                  {assignedEmployees.map((employee) => (
+                    <option key={employee.id} value={employee.id}>
+                      {employee.firstName && employee.lastName
+                        ? `${employee.firstName} ${employee.lastName}`
+                        : employee.username}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
-                    Titre *
-                  </label>
-                  <input
-                    value={taskEditForm.title}
-                    onChange={(e) => setTaskEditForm((prev) => ({ ...prev, title: e.target.value }))}
-                    required
-                    className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
-                    Description
-                  </label>
-                  <textarea
-                    value={taskEditForm.description}
-                    onChange={(e) => setTaskEditForm((prev) => ({ ...prev, description: e.target.value }))}
-                    rows={3}
-                    className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
-                    Assigné à
+                    Priorité
                   </label>
                   <select
-                    value={taskEditForm.assigneeId}
-                    onChange={(e) => setTaskEditForm((prev) => ({ ...prev, assigneeId: e.target.value }))}
+                    name="priority"
+                    defaultValue="moyenne"
                     className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
                   >
-                    <option value="">Non assigné</option>
-                    {assignedEmployees.map((employee) => (
-                      <option key={employee.id} value={employee.id}>
-                        {employee.firstName && employee.lastName
-                          ? `${employee.firstName} ${employee.lastName}`
-                          : employee.username}
-                      </option>
-                    ))}
+                    <option value="basse">Basse</option>
+                    <option value="moyenne">Moyenne</option>
+                    <option value="haute">Haute</option>
                   </select>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
-                      Statut
-                    </label>
-                    <select
-                      value={taskEditForm.status}
-                      onChange={(e) => setTaskEditForm((prev) => ({ ...prev, status: e.target.value }))}
-                      className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
-                    >
-                      <option value="À faire">À faire</option>
-                      <option value="En cours">En cours</option>
-                      <option value="Terminé">Terminé</option>
-                      <option value="En retard">En retard</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
-                      Priorité
-                    </label>
-                    <select
-                      value={taskEditForm.priority}
-                      onChange={(e) => setTaskEditForm((prev) => ({ ...prev, priority: e.target.value }))}
-                      className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
-                    >
-                      <option value="basse">Basse</option>
-                      <option value="moyenne">Moyenne</option>
-                      <option value="haute">Haute</option>
-                    </select>
-                  </div>
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
                     Échéance
                   </label>
                   <input
+                    name="deadline"
                     type="date"
                     max={project.deadline}
-                    value={taskEditForm.deadline}
-                    onChange={(e) => setTaskEditForm((prev) => ({ ...prev, deadline: e.target.value }))}
                     className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
                   />
-                  <p className="mt-1 font-mono text-[11px] text-[#6E6963]">
-                    Max : {new Date(project.deadline).toLocaleDateString('fr-FR')} (échéance du projet)
-                  </p>
                 </div>
-                <div className="flex justify-end gap-2 border-t border-[#EFECE6] pt-4">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setEditingTask(null)}
-                    className="rounded-[5px] border-[#D6D1C7]"
-                  >
-                    Annuler
-                  </Button>
-                  <Button
-                    type="submit"
-                    disabled={isSaving}
-                    className="rounded-[5px] bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]"
-                  >
-                    {isSaving ? "Mise à jour..." : "Enregistrer"}
-                  </Button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
-
-        {showEditProject && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#161513]/60 p-4">
-            <div className="w-full max-w-lg rounded-[6px] border border-[#DDD8CE] bg-white p-6">
-              <div className="mb-4 flex items-center justify-between border-b border-[#EFECE6] pb-3">
-                <h3 className="font-display text-lg font-semibold text-[#181715]">
-                  Modifier les informations du projet
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setShowEditProject(false)}
-                  className="rounded p-1 text-[#8E8982] hover:bg-[#EFECE6] hover:text-[#181715]"
-                  aria-label="Fermer"
-                >
-                  <X className="h-4 w-4" />
-                </button>
               </div>
-              <form onSubmit={handleSaveProjectInfo} className="space-y-4">
+              <p className="font-mono text-[11px] text-[#6E6963]">
+                Échéance max : {new Date(project.deadline).toLocaleDateString('fr-FR')} (échéance du projet)
+              </p>
+              <div className="flex justify-end gap-2 border-t border-[#EFECE6] pt-4">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowCreateTask(false)}
+                  className="rounded-[5px] border-[#D6D1C7]"
+                >
+                  Annuler
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={isSaving}
+                  className="rounded-[5px] bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]"
+                >
+                  {isSaving ? "Création..." : "Créer la tâche"}
+                </Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
+
+        <Dialog open={!!editingTask} onOpenChange={(o) => !o && setEditingTask(null)}>
+          <DialogContent className="rounded-[6px] border-[#DDD8CE] bg-white sm:max-w-md">
+            <DialogHeader className="border-b border-[#EFECE6] pb-3">
+              <DialogTitle className="font-display text-lg text-[#181715]">
+                Modifier la tâche
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#6E6963]">
+                Ajustez le statut, la priorité, l’assignation ou l’échéance.
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleUpdateTask} className="space-y-4 pt-1">
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                  Titre *
+                </label>
+                <input
+                  value={taskEditForm.title}
+                  onChange={(e) => setTaskEditForm((prev) => ({ ...prev, title: e.target.value }))}
+                  required
+                  className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                  Description
+                </label>
+                <textarea
+                  value={taskEditForm.description}
+                  onChange={(e) => setTaskEditForm((prev) => ({ ...prev, description: e.target.value }))}
+                  rows={3}
+                  className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                  Assigné à
+                </label>
+                <select
+                  value={taskEditForm.assigneeId}
+                  onChange={(e) => setTaskEditForm((prev) => ({ ...prev, assigneeId: e.target.value }))}
+                  className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                >
+                  <option value="">Non assigné</option>
+                  {assignedEmployees.map((employee) => (
+                    <option key={employee.id} value={employee.id}>
+                      {employee.firstName && employee.lastName
+                        ? `${employee.firstName} ${employee.lastName}`
+                        : employee.username}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
-                    Nom du projet *
+                    Statut
+                  </label>
+                  <select
+                    value={taskEditForm.status}
+                    onChange={(e) => setTaskEditForm((prev) => ({ ...prev, status: e.target.value }))}
+                    className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                  >
+                    <option value="À faire">À faire</option>
+                    <option value="En cours">En cours</option>
+                    <option value="Terminé">Terminé</option>
+                    <option value="En retard">En retard</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                    Priorité
+                  </label>
+                  <select
+                    value={taskEditForm.priority}
+                    onChange={(e) => setTaskEditForm((prev) => ({ ...prev, priority: e.target.value }))}
+                    className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                  >
+                    <option value="basse">Basse</option>
+                    <option value="moyenne">Moyenne</option>
+                    <option value="haute">Haute</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                  Échéance
+                </label>
+                <input
+                  type="date"
+                  max={project.deadline}
+                  value={taskEditForm.deadline}
+                  onChange={(e) => setTaskEditForm((prev) => ({ ...prev, deadline: e.target.value }))}
+                  className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                />
+                <p className="mt-1 font-mono text-[11px] text-[#6E6963]">
+                  Max : {new Date(project.deadline).toLocaleDateString('fr-FR')} (échéance du projet)
+                </p>
+              </div>
+              <div className="flex justify-end gap-2 border-t border-[#EFECE6] pt-4">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setEditingTask(null)}
+                  className="rounded-[5px] border-[#D6D1C7]"
+                >
+                  Annuler
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={isSaving}
+                  className="rounded-[5px] bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]"
+                >
+                  {isSaving ? "Mise à jour..." : "Enregistrer"}
+                </Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
+
+        <Dialog open={showEditProject} onOpenChange={setShowEditProject}>
+          <DialogContent className="rounded-[6px] border-[#DDD8CE] bg-white sm:max-w-lg">
+            <DialogHeader className="border-b border-[#EFECE6] pb-3">
+              <DialogTitle className="font-display text-lg text-[#181715]">
+                Modifier les informations du projet
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#6E6963]">
+                Mettez à jour le nom, la description, l’échéance ou la localisation.
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleSaveProjectInfo} className="space-y-4 pt-1">
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                  Nom du projet *
+                </label>
+                <input
+                  value={editForm.name}
+                  onChange={(e) => setEditForm((prev) => ({ ...prev, name: e.target.value }))}
+                  required
+                  className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                  Description *
+                </label>
+                <textarea
+                  value={editForm.description}
+                  onChange={(e) => setEditForm((prev) => ({ ...prev, description: e.target.value }))}
+                  required
+                  rows={3}
+                  className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                />
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                    Échéance *
                   </label>
                   <input
-                    value={editForm.name}
-                    onChange={(e) => setEditForm((prev) => ({ ...prev, name: e.target.value }))}
+                    type="date"
+                    value={editForm.deadline}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, deadline: e.target.value }))}
                     required
                     className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
                   />
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
-                    Description *
+                    Priorité
                   </label>
-                  <textarea
-                    value={editForm.description}
-                    onChange={(e) => setEditForm((prev) => ({ ...prev, description: e.target.value }))}
-                    required
-                    rows={3}
+                  <select
+                    value={editForm.priority}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, priority: e.target.value }))}
                     className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
-                  />
-                </div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
-                      Échéance *
-                    </label>
-                    <input
-                      type="date"
-                      value={editForm.deadline}
-                      onChange={(e) => setEditForm((prev) => ({ ...prev, deadline: e.target.value }))}
-                      required
-                      className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
-                      Priorité
-                    </label>
-                    <select
-                      value={editForm.priority}
-                      onChange={(e) => setEditForm((prev) => ({ ...prev, priority: e.target.value }))}
-                      className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
-                    >
-                      <option value="basse">Basse</option>
-                      <option value="moyenne">Moyenne</option>
-                      <option value="haute">Haute</option>
-                    </select>
-                  </div>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
-                    Site / Localisation
-                  </label>
-                  <input
-                    value={editForm.location}
-                    onChange={(e) => setEditForm((prev) => ({ ...prev, location: e.target.value }))}
-                    placeholder="Ex. Casablanca — Technopark"
-                    className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
-                  />
-                </div>
-                <div className="flex justify-end gap-2 border-t border-[#EFECE6] pt-4">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setShowEditProject(false)}
-                    className="rounded-[5px] border-[#D6D1C7]"
                   >
-                    Annuler
-                  </Button>
-                  <Button
-                    type="submit"
-                    disabled={isSaving}
-                    className="rounded-[5px] bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]"
-                  >
-                    {isSaving ? "Mise à jour..." : "Enregistrer les modifications"}
-                  </Button>
+                    <option value="basse">Basse</option>
+                    <option value="moyenne">Moyenne</option>
+                    <option value="haute">Haute</option>
+                  </select>
                 </div>
-              </form>
-            </div>
-          </div>
-        )}
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                  Site / Localisation
+                </label>
+                <input
+                  value={editForm.location}
+                  onChange={(e) => setEditForm((prev) => ({ ...prev, location: e.target.value }))}
+                  placeholder="Ex. Casablanca — Technopark"
+                  className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
+                />
+              </div>
+              <div className="flex justify-end gap-2 border-t border-[#EFECE6] pt-4">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowEditProject(false)}
+                  className="rounded-[5px] border-[#D6D1C7]"
+                >
+                  Annuler
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={isSaving}
+                  className="rounded-[5px] bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]"
+                >
+                  {isSaving ? "Mise à jour..." : "Enregistrer les modifications"}
+                </Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
       </main>
     </div>
   );

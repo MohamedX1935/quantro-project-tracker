@@ -23,6 +23,7 @@ interface EmployeeTasksProps {
 const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) => {
   const [internalTab, setInternalTab] = useState<"tasks" | "extensions" | "reports">("tasks");
   const [searchTerm, setSearchTerm] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [selectedTask, setSelectedTask] = useState<any>(null);
   const [isDetailsDialogOpen, setIsDetailsDialogOpen] = useState(false);
   const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
@@ -42,12 +43,15 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
   const getLatestExtension = (taskId: string) =>
     extensionRequests.find((r) => r.task_id === taskId) ?? null;
 
-  const filteredTasks = tasks.filter(
-    (task) =>
+  const filteredTasks = tasks.filter((task) => {
+    const matchesSearch =
       task.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
       task.description?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      task.project?.name.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+      task.project?.name.toLowerCase().includes(searchTerm.toLowerCase());
+    if (!matchesSearch) return false;
+    if (statusFilter === "ALL") return true;
+    return task.status === statusFilter;
+  });
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -87,6 +91,7 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
     const taskDetails = {
       ...task,
       project: task.project?.name || "Projet non défini",
+      projectLocation: task.project?.location || null,
       assignedBy: assignedByName,
       createdAt: task.created_at,
     };
@@ -185,19 +190,44 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
   return (
     <div className="space-y-6">
       {activeTab === "tasks" && (
-        <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-          <div className="relative w-full max-w-md">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8E8982]" />
-            <Input
-              placeholder="Filtrer par titre, description ou projet..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="h-10 rounded-[5px] border-[#D6D1C7] bg-white pl-10 text-sm text-[#181715] placeholder:text-[#9A948C]"
-            />
+        <div className="space-y-3">
+          <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+            <div className="relative w-full max-w-md">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8E8982]" />
+              <Input
+                placeholder="Filtrer par titre, description ou projet..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="h-10 rounded-[5px] border-[#D6D1C7] bg-white pl-10 text-sm text-[#181715] placeholder:text-[#9A948C]"
+              />
+            </div>
+            <span className="font-mono-num text-xs text-[#6E6963]">
+              {filteredTasks.length} tâche(s) affichée(s)
+            </span>
           </div>
-          <span className="font-mono-num text-xs text-[#6E6963]">
-            {filteredTasks.length} tâche(s) affichée(s)
-          </span>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: "ALL", label: `Toutes (${tasks.length})` },
+              { id: "À faire", label: `À faire (${tasks.filter((t) => t.status === "À faire").length})` },
+              { id: "En cours", label: `En cours (${tasks.filter((t) => t.status === "En cours").length})` },
+              { id: "En retard", label: `En retard (${tasks.filter((t) => t.status === "En retard").length})` },
+              { id: "Terminé", label: `Terminées (${tasks.filter((t) => t.status === "Terminé").length})` },
+            ].map((pill) => (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => setStatusFilter(pill.id)}
+                className={`rounded-[4px] border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors ${
+                  statusFilter === pill.id
+                    ? "border-[#181715] bg-[#181715] text-[#F6F4EF]"
+                    : "border-[#DDD8CE] bg-white text-[#57534E] hover:border-[#181715] hover:text-[#181715]"
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -318,7 +348,7 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
                             </Button>
                           )}
 
-                          {task.status === "En cours" && (
+                          {(task.status === "En cours" || task.status === "En retard") && (
                             <>
                               <Button
                                 size="sm"

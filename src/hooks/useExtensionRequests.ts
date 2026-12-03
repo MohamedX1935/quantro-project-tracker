@@ -115,7 +115,6 @@ export const useExtensionRequests = () => {
         };
       }) || [];
 
-      console.log('Extension requests fetched:', transformedRequests);
       setRequests(transformedRequests);
     } catch (error) {
       console.error('Error fetching extension requests:', error);
@@ -231,8 +230,6 @@ export const useExtensionRequests = () => {
 
       if (updateError) {
         console.error('Error updating task deadline:', updateError);
-      } else {
-        console.log('Task deadline updated successfully');
       }
     } catch (error) {
       console.error('Error updating task deadline:', error);

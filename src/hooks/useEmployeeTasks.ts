@@ -35,7 +35,6 @@ export const useEmployeeTasks = () => {
   const fetchTasks = async () => {
     if (!user) return;
 
-    console.log('Fetching tasks for employee:', user.id);
     setIsLoading(true);
     setError(null);
 
@@ -63,8 +62,6 @@ export const useEmployeeTasks = () => {
         return;
       }
 
-      console.log('Employee tasks fetched successfully:', data);
-      
       const tasksWithProject = data?.map(task => ({
         ...task,
         project: task.projects
@@ -102,8 +99,6 @@ export const useEmployeeTasks = () => {
             : task
         )
       );
-
-      console.log('Task status updated successfully');
     } catch (error) {
       console.error('Error updating task status:', error);
       throw error;

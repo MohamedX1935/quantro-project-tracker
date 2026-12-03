@@ -1,110 +1,128 @@
-
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Clock, Calendar, CheckCircle, XCircle, MessageSquare } from "lucide-react";
+import { Clock, CheckCircle, XCircle, MessageSquare } from "lucide-react";
 import { useExtensionRequests } from "@/hooks/useExtensionRequests";
 
 const ExtensionRequestStatus = () => {
   const { requests, isLoading } = useExtensionRequests();
 
-  const getStatusColor = (status: string) => {
+  const getStatusBadge = (status: string) => {
     switch (status) {
       case "En attente":
-        return "bg-yellow-100 text-yellow-800 border-yellow-200";
+        return "border-[#EAD4B0] bg-[#FDF4E7] text-[#9A5B13]";
       case "Approuvée":
-        return "bg-green-100 text-green-800 border-green-200";
+        return "border-[#CBE1D5] bg-[#EAF3EE] text-[#1E5641]";
       case "Rejetée":
-        return "bg-red-100 text-red-800 border-red-200";
+        return "border-[#E8B4A8] bg-[#FCECE9] text-[#8F2816]";
       default:
-        return "bg-gray-100 text-gray-800 border-gray-200";
+        return "border-[#DDD8CE] bg-[#EFECE6] text-[#57534E]";
     }
   };
 
   const getStatusIcon = (status: string) => {
     switch (status) {
-      case "En attente":
-        return <Clock className="w-4 h-4" />;
       case "Approuvée":
-        return <CheckCircle className="w-4 h-4" />;
+        return <CheckCircle className="h-3.5 w-3.5" />;
       case "Rejetée":
-        return <XCircle className="w-4 h-4" />;
+        return <XCircle className="h-3.5 w-3.5" />;
       default:
-        return <Clock className="w-4 h-4" />;
+        return <Clock className="h-3.5 w-3.5" />;
     }
   };
 
   if (isLoading) {
-    return <div className="flex justify-center p-8">Chargement des demandes...</div>;
+    return (
+      <div className="flex justify-center py-12 font-mono text-xs uppercase tracking-[0.14em] text-[#6E6963]">
+        Chargement des demandes...
+      </div>
+    );
   }
 
   return (
     <div className="space-y-6">
       <Card className="rounded-[6px] border border-[#DDD8CE] bg-white shadow-none">
-        <CardHeader>
-          <CardTitle className="text-lg font-semibold text-slate-900 flex items-center">
-            <MessageSquare className="w-5 h-5 mr-2" />
-            Mes Demandes de Prolongation ({requests.length})
+        <CardHeader className="border-b border-[#EFECE6]">
+          <CardTitle className="flex items-center font-display text-lg font-semibold text-[#181715]">
+            <MessageSquare className="mr-2 h-5 w-5 text-[#C84B31]" />
+            Mes demandes de prolongation ({requests.length})
           </CardTitle>
         </CardHeader>
-        
-        <CardContent>
+
+        <CardContent className="pt-5">
           {requests.length > 0 ? (
             <div className="space-y-4">
               {requests.map((request) => (
-                <div key={request.id} className="p-4 bg-slate-50/50 rounded-lg border border-slate-200">
-                  <div className="flex items-start justify-between mb-3">
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2 mb-2">
-                        <h4 className="font-medium text-slate-900">
-                          {request.task?.title || 'Tâche non trouvée'}
-                        </h4>
-                        <Badge className={`text-xs flex items-center gap-1 ${getStatusColor(request.status)}`}>
-                          {getStatusIcon(request.status)}
-                          {request.status}
-                        </Badge>
-                      </div>
-                      
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-3">
-                        <div>
-                          <div className="text-sm text-slate-600 mb-1">
-                            <span className="font-medium">Extension demandée:</span> {request.requested_extension}
-                          </div>
-                          <div className="text-sm text-slate-600">
-                            <span className="font-medium">Soumise le:</span> {new Date(request.created_at).toLocaleDateString('fr-FR')}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-sm text-slate-600">
-                            <span className="font-medium">Projet:</span> {request.task?.project?.name || 'Non défini'}
-                          </div>
-                        </div>
-                      </div>
+                <div
+                  key={request.id}
+                  className={`rounded-[6px] border p-4 ${
+                    request.status === "En attente"
+                      ? "border-[#EAD4B0] border-l-4 border-l-[#B87314] bg-[#FFFCF7]"
+                      : "border-[#E3DFD7] bg-[#FAF9F6]"
+                  }`}
+                >
+                  <div className="mb-3 flex flex-wrap items-center gap-2">
+                    <h4 className="font-display text-sm font-semibold text-[#181715]">
+                      {request.task?.title || "Tâche non trouvée"}
+                    </h4>
+                    <Badge
+                      className={`inline-flex items-center gap-1 rounded-[4px] border text-[11px] font-medium hover:bg-transparent ${getStatusBadge(request.status)}`}
+                    >
+                      {getStatusIcon(request.status)}
+                      {request.status}
+                    </Badge>
+                  </div>
 
-                      <div className="mb-3">
-                        <h5 className="text-sm font-medium text-slate-700 mb-1">Justification:</h5>
-                        <p className="text-sm text-slate-600 bg-white p-2 rounded border">
-                          {request.reason}
-                        </p>
+                  <div className="mb-3 grid grid-cols-1 gap-2 text-xs text-[#6E6963] md:grid-cols-2">
+                    <div className="space-y-1">
+                      <div>
+                        Extension demandée :{" "}
+                        <strong className="font-mono text-[#C84B31]">
+                          {request.requested_extension || "Non précisée"}
+                        </strong>
                       </div>
-
-                      {request.admin_response && (
-                        <div className="mt-3 p-3 bg-blue-50 rounded-lg">
-                          <h5 className="text-sm font-medium text-blue-900 mb-1">Réponse de l'administrateur:</h5>
-                          <p className="text-sm text-blue-800">{request.admin_response}</p>
-                        </div>
-                      )}
+                      <div className="font-mono-num">
+                        Soumise le {new Date(request.created_at).toLocaleDateString("fr-FR")}
+                      </div>
+                    </div>
+                    <div>
+                      Projet :{" "}
+                      <strong className="text-[#181715]">
+                        {request.task?.project?.name || "Non défini"}
+                      </strong>
                     </div>
                   </div>
+
+                  <div className="mb-3">
+                    <p className="mb-1 font-mono text-[10.5px] uppercase tracking-wider text-[#6E6963]">
+                      Votre justification
+                    </p>
+                    <p className="rounded-[5px] border border-[#E3DFD7] bg-white p-3 text-sm text-[#2D2A26]">
+                      {request.reason}
+                    </p>
+                  </div>
+
+                  {request.admin_response && (
+                    <div className="rounded-[5px] border border-[#DDD8CE] bg-[#F6F4EF] p-3">
+                      <p className="mb-1 font-mono text-[10.5px] uppercase tracking-wider text-[#6E6963]">
+                        Réponse du responsable
+                      </p>
+                      <p className="text-sm text-[#181715]">{request.admin_response}</p>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
           ) : (
-            <div className="text-center py-12">
-              <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                <MessageSquare className="w-8 h-8 text-slate-400" />
+            <div className="py-12 text-center">
+              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-[6px] border border-[#DDD8CE] bg-[#F6F4EF]">
+                <MessageSquare className="h-6 w-6 text-[#8E8982]" />
               </div>
-              <h3 className="text-lg font-medium text-slate-900 mb-2">Aucune demande envoyée</h3>
-              <p className="text-slate-600">Vos demandes de prolongation apparaîtront ici</p>
+              <h3 className="font-display text-base font-semibold text-[#181715]">
+                Aucune demande envoyée
+              </h3>
+              <p className="mt-1 text-sm text-[#6E6963]">
+                Vos demandes de report d’échéance apparaîtront ici.
+              </p>
             </div>
           )}
         </CardContent>

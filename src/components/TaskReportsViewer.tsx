@@ -54,11 +54,6 @@ import {
   isImageAttachment,
   REVIEW_META,
 } from "@/lib/reportFormatters";
-import {
-  exportConsolidatedProjectPdf,
-  exportReportToDocx,
-  exportReportToPdf,
-} from "@/lib/reportExporters";
 import { cn } from "@/lib/utils";
 
 const formatPerson = (
@@ -77,6 +72,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin" || user?.role === "root";
+  const isRoot = user?.role === "root";
 
   const {
     reports,
@@ -86,11 +82,27 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
     closeTaskFromReport,
   } = useTaskReports();
 
+  // Périmètre Combo A + B : pour un chef, "Mes projets" par défaut ; pour root, "Tous"
+  const [scope, setScope] = useState<"mine" | "all">(isRoot ? "all" : "mine");
+
   // Filtres
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedProjectId, setSelectedProjectId] = useState("ALL");
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("ALL");
   const [selectedReviewStatus, setSelectedReviewStatus] = useState("ALL");
+
+  const canManageReport = (report: TaskReport) =>
+    Boolean(isRoot || (user?.id && report.task?.project?.created_by === user.id));
+
+  const myProjectReportsCount = useMemo(
+    () => reports.filter((r) => r.task?.project?.created_by === user?.id).length,
+    [reports, user?.id]
+  );
+
+  const scopedReports = useMemo(() => {
+    if (!isAdmin || isRoot || scope === "all") return reports;
+    return reports.filter((r) => r.task?.project?.created_by === user?.id);
+  }, [reports, isAdmin, isRoot, scope, user?.id]);
 
   // Modales
   const [selectedReport, setSelectedReport] = useState<TaskReport | null>(null);
@@ -106,28 +118,28 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
   // Export states
   const [exportingKey, setExportingKey] = useState<string | null>(null);
 
-  // Options de filtres extraites des rapports
+  // Options de filtres extraites des rapports du périmètre actif
   const projectOptions = useMemo(() => {
     const map = new Map<string, string>();
-    for (const r of reports) {
+    for (const r of scopedReports) {
       if (r.task?.project?.id) map.set(r.task.project.id, r.task.project.name);
     }
     return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1], "fr"));
-  }, [reports]);
+  }, [scopedReports]);
 
   const employeeOptions = useMemo(() => {
     const map = new Map<string, string>();
-    for (const r of reports) {
+    for (const r of scopedReports) {
       if (r.employee_id && r.employee) {
         map.set(r.employee_id, formatPerson(r.employee));
       }
     }
     return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1], "fr"));
-  }, [reports]);
+  }, [scopedReports]);
 
   const filteredReports = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return reports.filter((r) => {
+    return scopedReports.filter((r) => {
       if (selectedProjectId !== "ALL" && r.task?.project?.id !== selectedProjectId) {
         return false;
       }
@@ -146,7 +158,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
         r.summary.toLowerCase().includes(q)
       );
     });
-  }, [reports, searchTerm, selectedProjectId, selectedEmployeeId, selectedReviewStatus]);
+  }, [scopedReports, searchTerm, selectedProjectId, selectedEmployeeId, selectedReviewStatus]);
 
   // KPIs
   const totalHours = useMemo(
@@ -187,6 +199,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
     const key = `pdf_${report.id}`;
     setExportingKey(key);
     try {
+      const { exportReportToPdf } = await import("@/lib/reportExporters");
       const fileName = await exportReportToPdf(report);
       toast({
         title: "Export PDF réussi",
@@ -208,6 +221,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
     const key = `docx_${report.id}`;
     setExportingKey(key);
     try {
+      const { exportReportToDocx } = await import("@/lib/reportExporters");
       const fileName = await exportReportToDocx(report);
       toast({
         title: "Export Word réussi",
@@ -231,6 +245,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
       projectOptions.find(([id]) => id === selectedProjectId)?.[1] || "Projet";
     setExportingKey("consolidated");
     try {
+      const { exportConsolidatedProjectPdf } = await import("@/lib/reportExporters");
       const fileName = await exportConsolidatedProjectPdf(projName, filteredReports);
       toast({
         title: "Dossier projet généré",
@@ -421,6 +436,47 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
 
   return (
     <div className="space-y-6">
+      {/* Sélecteur de périmètre pour les chefs de projet (Combo A + B) */}
+      {isAdmin && !isRoot && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex rounded-[5px] border border-[#DDD8CE] bg-[#EFECE6] p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setScope("mine");
+                setSelectedProjectId("ALL");
+              }}
+              className={`rounded-[4px] px-3 py-1.5 text-xs font-medium transition-colors ${
+                scope === "mine"
+                  ? "bg-white text-[#181715]"
+                  : "text-[#6E6963] hover:text-[#181715]"
+              }`}
+            >
+              Mes projets ({myProjectReportsCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setScope("all");
+                setSelectedProjectId("ALL");
+              }}
+              className={`rounded-[4px] px-3 py-1.5 text-xs font-medium transition-colors ${
+                scope === "all"
+                  ? "bg-white text-[#181715]"
+                  : "text-[#6E6963] hover:text-[#181715]"
+              }`}
+            >
+              Tous les projets ({reports.length})
+            </button>
+          </div>
+          {scope === "all" && (
+            <span className="text-xs text-[#6E6963]">
+              Les rapports des projets d’autres responsables sont en consultation uniquement.
+            </span>
+          )}
+        </div>
+      )}
+
       {/* KPI Strip */}
       <section className="overflow-hidden rounded-[6px] border border-[#DDD8CE] bg-white">
         <div className="grid grid-cols-2 divide-y divide-[#E7E3DB] md:grid-cols-4 md:divide-x md:divide-y-0">
@@ -431,7 +487,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
             <p className="mt-2 font-mono-num text-3xl font-semibold text-[#181715]">
               {filteredReports.length}
             </p>
-            <p className="mt-0.5 text-xs text-[#8E8982]">sur {reports.length} au total</p>
+            <p className="mt-0.5 text-xs text-[#8E8982]">sur {scopedReports.length} dans cette vue</p>
           </div>
 
           <div className="p-5">
@@ -1050,8 +1106,8 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                     </div>
                   )}
 
-                  {/* Zone Validation Direction (Admin) */}
-                  {isAdmin && (
+                  {/* Zone Validation Direction (uniquement pour le responsable du projet ou root) */}
+                  {isAdmin && canManageReport(selectedReport) && (
                     <div className="rounded-[6px] border border-[#DDD8CE] bg-[#FAF9F6] p-4">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>

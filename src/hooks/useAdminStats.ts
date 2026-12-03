@@ -1,6 +1,6 @@
-
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
 
 export const STATS_CHANGED_EVENT = 'quantro:stats-changed';
 
@@ -20,10 +20,15 @@ export interface AdminStats {
   successRate: number;
   pendingExtensionRequests: number;
   pendingReports: number;
+  employeeRevisionReports: number;
   reportsGenerated: number;
 }
 
 export const useAdminStats = () => {
+  const { user } = useAuth();
+  const userId = user?.id;
+  const userRole = user?.role;
+
   const [stats, setStats] = useState<AdminStats>({
     totalProjects: 0,
     activeProjects: 0,
@@ -34,75 +39,94 @@ export const useAdminStats = () => {
     successRate: 0,
     pendingExtensionRequests: 0,
     pendingReports: 0,
-    reportsGenerated: 0
+    employeeRevisionReports: 0,
+    reportsGenerated: 0,
   });
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const fetchStats = useCallback(async () => {
+    if (!userId) return;
     setIsLoading(true);
     setError(null);
 
     try {
-      // Récupérer les statistiques des projets
-      const { data: projects, error: projectsError } = await supabase
-        .from('projects')
-        .select('*');
+      // Côté employé : uniquement le compteur des rapports demandant un complément
+      if (userRole === 'employee') {
+        const { data: myReports, error: myReportsError } = await supabase
+          .from('task_reports')
+          .select('id, review_status')
+          .eq('employee_id', userId);
 
-      if (projectsError) throw projectsError;
+        if (myReportsError) throw myReportsError;
 
-      // Récupérer les statistiques des tâches
-      const { data: tasks, error: tasksError } = await supabase
-        .from('project_tasks')
-        .select('*');
+        const employeeRevisionReports = (myReports ?? []).filter(
+          (r) => r.review_status === 'revision_demandee'
+        ).length;
 
-      if (tasksError) throw tasksError;
+        setStats((prev) => ({
+          ...prev,
+          employeeRevisionReports,
+        }));
+        return;
+      }
 
-      // Récupérer les employés
-      const { data: employees, error: employeesError } = await supabase
-        .from('app_users')
-        .select('*')
-        .eq('role', 'employee');
+      // Côté admin / root : chargement parallèle (5x plus rapide)
+      const [projectsRes, tasksRes, employeesRes, extensionsRes, reportsRes] =
+        await Promise.all([
+          supabase.from('projects').select('id, created_by'),
+          supabase
+            .from('project_tasks')
+            .select('id, project_id, assignee_id, status, closed_by_admin'),
+          supabase.from('app_users').select('id').eq('role', 'employee'),
+          supabase
+            .from('extension_requests')
+            .select('id')
+            .eq('status', 'En attente'),
+          supabase
+            .from('task_reports')
+            .select(
+              'id, review_status, project_tasks!task_reports_task_id_fkey(project_id, projects!project_tasks_project_id_fkey(created_by))'
+            ),
+        ]);
 
-      if (employeesError) throw employeesError;
+      if (projectsRes.error) throw projectsRes.error;
+      if (tasksRes.error) throw tasksRes.error;
+      if (employeesRes.error) throw employeesRes.error;
+      if (extensionsRes.error) throw extensionsRes.error;
+      if (reportsRes.error) throw reportsRes.error;
 
-      // Récupérer les demandes de prolongation en attente
-      const { data: extensionRequests, error: extensionError } = await supabase
-        .from('extension_requests')
-        .select('*')
-        .eq('status', 'En attente');
+      const projects = projectsRes.data ?? [];
+      const tasks = tasksRes.data ?? [];
+      const employees = employeesRes.data ?? [];
+      const extensionRequests = extensionsRes.data ?? [];
+      const reports = reportsRes.data ?? [];
 
-      if (extensionError) throw extensionError;
+      const totalProjects = projects.length;
+      const activeProjects = projects.filter((p) => {
+        const projectTasks = tasks.filter((t) => t.project_id === p.id);
+        return projectTasks.some((t) => t.status !== 'Terminé' && !t.closed_by_admin);
+      }).length;
 
-      // Récupérer les rapports générés
-      const { data: reports, error: reportsError } = await supabase
-        .from('task_reports')
-        .select('id, review_status');
+      const totalTasks = tasks.length;
+      const completedTasks = tasks.filter((t) => t.status === 'Terminé').length;
+      const totalEmployees = employees.length;
 
-      if (reportsError) throw reportsError;
-
-      // Calculer les statistiques
-      const totalProjects = projects?.length || 0;
-      const activeProjects = projects?.filter(p => {
-        // Un projet est actif s'il a des tâches non terminées
-        const projectTasks = tasks?.filter(t => t.project_id === p.id) || [];
-        return projectTasks.some(t => t.status !== 'Terminé' && !t.closed_by_admin);
-      }).length || 0;
-
-      const totalTasks = tasks?.length || 0;
-      const completedTasks = tasks?.filter(t => t.status === 'Terminé').length || 0;
-      const totalEmployees = employees?.length || 0;
-      
-      // Calculer les employés actifs (ceux qui ont des tâches assignées)
       const activeEmployees = new Set(
-        tasks?.filter(t => t.assignee_id && t.status !== 'Terminé' && !t.closed_by_admin)
-          .map(t => t.assignee_id)
+        tasks
+          .filter((t) => t.assignee_id && t.status !== 'Terminé' && !t.closed_by_admin)
+          .map((t) => t.assignee_id)
       ).size;
 
-      const successRate = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
-      const pendingExtensionRequests = extensionRequests?.length || 0;
-      const pendingReports = reports?.filter(r => r.review_status === 'en_attente').length || 0;
-      const reportsGenerated = reports?.length || 0;
+      const successRate =
+        totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
+
+      // Badge Rapports (Combo A + B) : un chef n'est notifié que pour les rapports de SES projets ; root voit tout
+      const pendingReports = reports.filter((r) => {
+        if (r.review_status !== 'en_attente') return false;
+        if (userRole === 'root') return true;
+        return r.project_tasks?.projects?.created_by === userId;
+      }).length;
 
       setStats({
         totalProjects,
@@ -112,17 +136,18 @@ export const useAdminStats = () => {
         activeEmployees,
         totalEmployees,
         successRate,
-        pendingExtensionRequests,
+        pendingExtensionRequests: extensionRequests.length,
         pendingReports,
-        reportsGenerated
+        employeeRevisionReports: 0,
+        reportsGenerated: reports.length,
       });
-    } catch (error) {
-      console.error('Error fetching admin stats:', error);
+    } catch (err) {
+      console.error('Error fetching admin stats:', err);
       setError('Erreur lors du chargement des statistiques');
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [userId, userRole]);
 
   useEffect(() => {
     fetchStats();
@@ -140,6 +165,6 @@ export const useAdminStats = () => {
     stats,
     isLoading,
     error,
-    refreshStats: fetchStats
+    refreshStats: fetchStats,
   };
 };
