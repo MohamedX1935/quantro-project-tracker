@@ -36,6 +36,9 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
   const [deadline, setDeadline] = useState("");
   const [priority, setPriority] = useState("moyenne");
   const [location, setLocation] = useState("");
+  const [clientName, setClientName] = useState("");
+  const [clientIce, setClientIce] = useState("");
+  const [poNumber, setPoNumber] = useState("");
   const [selectedEmployees, setSelectedEmployees] = useState<User[]>([]);
   const [isCreating, setIsCreating] = useState(false);
 
@@ -69,6 +72,9 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
       deadline,
       priority,
       location,
+      client_name: clientName,
+      client_ice: clientIce,
+      po_number: poNumber,
       employeeIds: selectedEmployees.map((e) => e.id),
     });
 
@@ -86,6 +92,9 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
       setDeadline("");
       setPriority("moyenne");
       setLocation("");
+      setClientName("");
+      setClientIce("");
+      setPoNumber("");
       setSelectedEmployees([]);
       onOpenChange(false);
     } else {
@@ -180,6 +189,48 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
                 placeholder="Ex. Casablanca — Technopark, Bâtiment B"
                 className="rounded-[5px] border-[#D6D1C7]"
               />
+            </div>
+
+            {/* Bloc Contractuel & Rapprochement DAF (Loi 69-21) */}
+            <div className="space-y-3 rounded-[6px] border border-[#E3DFD7] bg-[#FAF9F6] p-3.5 sm:col-span-2">
+              <p className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#6E6963]">
+                Références Client & Commande (Rapprochement DAF / Loi 69-21)
+              </p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="space-y-1">
+                  <Label className="text-[11px] font-medium text-[#44403B]">
+                    Client / Maître d’ouvrage
+                  </Label>
+                  <Input
+                    value={clientName}
+                    onChange={(e) => setClientName(e.target.value)}
+                    placeholder="Ex. Groupe Atlas SA"
+                    className="h-9 rounded-[5px] border-[#D6D1C7] bg-white text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px] font-medium text-[#44403B]">
+                    N° BC / Marché / Contrat
+                  </Label>
+                  <Input
+                    value={poNumber}
+                    onChange={(e) => setPoNumber(e.target.value)}
+                    placeholder="Ex. BC-2026-1048"
+                    className="h-9 rounded-[5px] border-[#D6D1C7] bg-white font-mono text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px] font-medium text-[#44403B]">
+                    ICE du Client
+                  </Label>
+                  <Input
+                    value={clientIce}
+                    onChange={(e) => setClientIce(e.target.value)}
+                    placeholder="0015..."
+                    className="h-9 rounded-[5px] border-[#D6D1C7] bg-white font-mono text-xs"
+                  />
+                </div>
+              </div>
             </div>
           </div>
 

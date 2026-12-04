@@ -9,6 +9,10 @@ export interface Project {
   deadline: string;
   priority: string;
   location: string | null;
+  client_name: string | null;
+  client_ice: string | null;
+  po_number: string | null;
+  organization_id?: string;
   created_at: string;
   created_by: string | null;
 }
@@ -21,6 +25,9 @@ interface ProjectContextType {
     deadline: string;
     priority?: string;
     location?: string;
+    client_name?: string;
+    client_ice?: string;
+    po_number?: string;
     employeeIds?: string[];
   }) => Promise<boolean>;
   updateProject: (
@@ -31,6 +38,9 @@ interface ProjectContextType {
       deadline?: string;
       priority?: string;
       location?: string;
+      client_name?: string | null;
+      client_ice?: string | null;
+      po_number?: string | null;
     }
   ) => Promise<boolean>;
   deleteProject: (projectId: string) => Promise<boolean>;
@@ -42,7 +52,7 @@ interface ProjectContextType {
 const ProjectContext = createContext<ProjectContextType | undefined>(undefined);
 
 export const ProjectProvider = ({ children }: { children: ReactNode }) => {
-  const { user } = useAuth();
+  const { user, activeOrgId } = useAuth();
   const [projects, setProjects] = useState<Project[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,10 +62,16 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
     setError(null);
 
     try {
-      const { data, error: fetchError } = await supabase
+      let query = supabase
         .from('projects')
         .select('*')
         .order('created_at', { ascending: false });
+
+      if (activeOrgId) {
+        query = query.eq('organization_id', activeOrgId);
+      }
+
+      const { data, error: fetchError } = await query;
 
       if (fetchError) {
         console.error('Error fetching projects:', fetchError);
@@ -63,7 +79,7 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
         return;
       }
 
-      setProjects(data || []);
+      setProjects((data || []) as Project[]);
     } catch (err) {
       console.error('Error refreshing projects:', err);
       setError('Erreur de connexion à la base de données.');
@@ -71,7 +87,7 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [activeOrgId]);
 
   const createProject = async (projectData: {
     name: string;
@@ -79,19 +95,28 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
     deadline: string;
     priority?: string;
     location?: string;
+    client_name?: string;
+    client_ice?: string;
+    po_number?: string;
     employeeIds?: string[];
   }): Promise<boolean> => {
     if (!user) return false;
 
     try {
-      const newProject = {
-        name: projectData.name,
-        description: projectData.description,
+      const newProject: any = {
+        name: projectData.name.trim(),
+        description: projectData.description.trim(),
         deadline: projectData.deadline,
         priority: projectData.priority || 'moyenne',
-        location: projectData.location || '',
+        location: projectData.location?.trim() || '',
+        client_name: projectData.client_name?.trim() || null,
+        client_ice: projectData.client_ice?.trim() || null,
+        po_number: projectData.po_number?.trim() || null,
         created_by: user.id,
       };
+      if (activeOrgId) {
+        newProject.organization_id = activeOrgId;
+      }
 
       const { data: created, error: insertError } = await supabase
         .from('projects')
@@ -136,6 +161,9 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
       deadline?: string;
       priority?: string;
       location?: string;
+      client_name?: string | null;
+      client_ice?: string | null;
+      po_number?: string | null;
     }
   ): Promise<boolean> => {
     try {
@@ -152,7 +180,7 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
         return false;
       }
 
-      setProjects((prev) => prev.map((p) => (p.id === projectId ? data : p)));
+      setProjects((prev) => prev.map((p) => (p.id === projectId ? (data as Project) : p)));
       return true;
     } catch (err) {
       console.error('Error updating project:', err);

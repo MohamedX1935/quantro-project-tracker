@@ -25,7 +25,7 @@ export interface AdminStats {
 }
 
 export const useAdminStats = () => {
-  const { user } = useAuth();
+  const { user, activeOrgId } = useAuth();
   const userId = user?.id;
   const userRole = user?.role;
 
@@ -71,23 +71,39 @@ export const useAdminStats = () => {
         return;
       }
 
-      // Côté admin / root : chargement parallèle (5x plus rapide)
+      let projectsQuery = supabase.from('projects').select('id, created_by');
+      let tasksQuery = supabase
+        .from('project_tasks')
+        .select('id, project_id, assignee_id, status, closed_by_admin');
+      let employeesQuery = supabase
+        .from('app_users')
+        .select('id')
+        .eq('role', 'employee');
+      let extensionsQuery = supabase
+        .from('extension_requests')
+        .select('id')
+        .eq('status', 'En attente');
+      let reportsQuery = supabase
+        .from('task_reports')
+        .select(
+          'id, review_status, project_tasks!task_reports_task_id_fkey(project_id, projects!project_tasks_project_id_fkey(created_by))'
+        );
+
+      if (activeOrgId) {
+        projectsQuery = projectsQuery.eq('organization_id', activeOrgId);
+        tasksQuery = tasksQuery.eq('organization_id', activeOrgId);
+        employeesQuery = employeesQuery.eq('organization_id', activeOrgId);
+        extensionsQuery = extensionsQuery.eq('organization_id', activeOrgId);
+        reportsQuery = reportsQuery.eq('organization_id', activeOrgId);
+      }
+
       const [projectsRes, tasksRes, employeesRes, extensionsRes, reportsRes] =
         await Promise.all([
-          supabase.from('projects').select('id, created_by'),
-          supabase
-            .from('project_tasks')
-            .select('id, project_id, assignee_id, status, closed_by_admin'),
-          supabase.from('app_users').select('id').eq('role', 'employee'),
-          supabase
-            .from('extension_requests')
-            .select('id')
-            .eq('status', 'En attente'),
-          supabase
-            .from('task_reports')
-            .select(
-              'id, review_status, project_tasks!task_reports_task_id_fkey(project_id, projects!project_tasks_project_id_fkey(created_by))'
-            ),
+          projectsQuery,
+          tasksQuery,
+          employeesQuery,
+          extensionsQuery,
+          reportsQuery,
         ]);
 
       if (projectsRes.error) throw projectsRes.error;
@@ -147,7 +163,7 @@ export const useAdminStats = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [userId, userRole]);
+  }, [userId, userRole, activeOrgId]);
 
   useEffect(() => {
     fetchStats();

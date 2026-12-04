@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
+import { useOrganization } from "@/contexts/OrganizationContext";
 import type { TaskReport } from "@/hooks/useTaskReports";
 import { notifyStatsChanged } from "@/hooks/useAdminStats";
 import {
@@ -57,6 +58,7 @@ const ProjectTaskActions = ({
   onTaskClosed,
   onTaskReopened,
 }: ProjectTaskActionsProps) => {
+  const { branding } = useOrganization();
   const [isDeleting, setIsDeleting] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
@@ -228,8 +230,8 @@ const ProjectTaskActions = ({
       const exporters = await import("@/lib/reportExporters");
       const fileName =
         format === "pdf"
-          ? await exporters.exportReportToPdf(taskReport)
-          : await exporters.exportReportToDocx(taskReport);
+          ? await exporters.exportReportToPdf(taskReport, branding)
+          : await exporters.exportReportToDocx(taskReport, branding);
       toast({
         title: "Export réussi",
         description: `Fichier ${fileName} téléchargé.`,

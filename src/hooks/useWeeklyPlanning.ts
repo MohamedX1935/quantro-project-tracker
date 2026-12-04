@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
 import {
   format,
   startOfWeek,
@@ -52,6 +53,7 @@ interface Project {
 }
 
 export const useWeeklyPlanning = () => {
+  const { activeOrgId } = useAuth();
   const [viewMode, setViewMode] = useState<PlanningViewMode>('week');
   const [anchorDate, setAnchorDate] = useState<Date>(() => new Date());
   const [tasksByDay, setTasksByDay] = useState<TasksByDay>({});
@@ -96,18 +98,23 @@ export const useWeeklyPlanning = () => {
     [rangeStart, rangeEnd]
   );
 
-  // Charger les employés et projets une seule fois
+  // Charger les employés et projets selon l'entreprise active
   useEffect(() => {
     const loadStaticData = async () => {
       try {
-        const [employeesResult, projectsResult] = await Promise.all([
-          supabase
-            .from('app_users')
-            .select('id, username, first_name, last_name')
-            .eq('role', 'employee')
-            .order('first_name', { ascending: true }),
-          supabase.from('projects').select('id, name').order('name', { ascending: true }),
-        ]);
+        let empQ = supabase
+          .from('app_users')
+          .select('id, username, first_name, last_name')
+          .eq('role', 'employee')
+          .order('first_name', { ascending: true });
+        let projQ = supabase.from('projects').select('id, name').order('name', { ascending: true });
+
+        if (activeOrgId) {
+          empQ = empQ.eq('organization_id', activeOrgId);
+          projQ = projQ.eq('organization_id', activeOrgId);
+        }
+
+        const [employeesResult, projectsResult] = await Promise.all([empQ, projQ]);
 
         if (employeesResult.error) throw employeesResult.error;
         if (projectsResult.error) throw projectsResult.error;
@@ -120,7 +127,7 @@ export const useWeeklyPlanning = () => {
     };
 
     loadStaticData();
-  }, []);
+  }, [activeOrgId]);
 
   const fetchTasks = useCallback(async () => {
     if (abortControllerRef.current) {
@@ -141,6 +148,9 @@ export const useWeeklyPlanning = () => {
         .not('deadline', 'is', null)
         .order('deadline', { ascending: true });
 
+      if (activeOrgId) {
+        tasksQuery = tasksQuery.eq('organization_id', activeOrgId);
+      }
       if (selectedEmployee && selectedEmployee !== 'ALL') {
         tasksQuery = tasksQuery.eq('assignee_id', selectedEmployee);
       }
@@ -206,7 +216,7 @@ export const useWeeklyPlanning = () => {
         setIsLoading(false);
       }
     }
-  }, [dateRange.start, dateRange.end, selectedEmployee, selectedProject, selectedPriority, daysInRange]);
+  }, [dateRange.start, dateRange.end, selectedEmployee, selectedProject, selectedPriority, daysInRange, activeOrgId]);
 
   useEffect(() => {
     fetchTasks();

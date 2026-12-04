@@ -46,6 +46,9 @@ export interface TaskReport {
       name: string;
       location: string | null;
       created_by: string | null;
+      client_name?: string | null;
+      client_ice?: string | null;
+      po_number?: string | null;
     };
   };
   employee?: {
@@ -81,7 +84,7 @@ export const useTaskReports = () => {
   const [reports, setReports] = useState<TaskReport[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const { user } = useAuth();
+  const { user, activeOrgId } = useAuth();
   const userId = user?.id;
   const userRole = user?.role;
 
@@ -105,13 +108,18 @@ export const useTaskReports = () => {
               id,
               name,
               location,
-              created_by
+              created_by,
+              client_name,
+              client_ice,
+              po_number
             )
           )
         `);
 
       if (userRole === 'employee') {
         query = query.eq('employee_id', userId);
+      } else if (activeOrgId) {
+        query = query.eq('organization_id', activeOrgId);
       }
 
       const { data, error: fetchError } = await query.order('created_at', { ascending: false });
@@ -187,6 +195,9 @@ export const useTaskReports = () => {
               name: row.project_tasks?.projects?.name || 'Projet non défini',
               location: row.project_tasks?.projects?.location ?? null,
               created_by: row.project_tasks?.projects?.created_by ?? null,
+              client_name: row.project_tasks?.projects?.client_name ?? null,
+              client_ice: row.project_tasks?.projects?.client_ice ?? null,
+              po_number: row.project_tasks?.projects?.po_number ?? null,
             },
           },
           employee: emp
@@ -214,7 +225,7 @@ export const useTaskReports = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [userId, userRole]);
+  }, [userId, userRole, activeOrgId]);
 
   const createTaskReport = async (reportData: CreateReportInput) => {
     if (!user) return null;

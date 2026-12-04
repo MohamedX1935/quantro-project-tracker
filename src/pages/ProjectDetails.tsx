@@ -44,6 +44,9 @@ const ProjectDetails = () => {
     deadline: "",
     priority: "moyenne",
     location: "",
+    client_name: "",
+    client_ice: "",
+    po_number: "",
   });
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -294,6 +297,9 @@ const ProjectDetails = () => {
       deadline: project.deadline,
       priority: project.priority,
       location: project.location || "",
+      client_name: project.client_name || "",
+      client_ice: project.client_ice || "",
+      po_number: project.po_number || "",
     });
     setShowEditProject(true);
   };
@@ -334,6 +340,9 @@ const ProjectDetails = () => {
       deadline: editForm.deadline,
       priority: editForm.priority,
       location: editForm.location.trim(),
+      client_name: editForm.client_name.trim() || null,
+      client_ice: editForm.client_ice.trim() || null,
+      po_number: editForm.po_number.trim() || null,
     });
     setIsSaving(false);
 
@@ -757,6 +766,30 @@ const ProjectDetails = () => {
                       {assignedEmployees.length} membre(s)
                     </span>
                   </div>
+                  {(project.client_name || project.po_number || project.client_ice) && (
+                    <div className="space-y-2 border-t border-[#EFECE6] pt-3">
+                      {project.client_name && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-[#6E6963]">Client</span>
+                          <span className="font-medium text-[#181715]">{project.client_name}</span>
+                        </div>
+                      )}
+                      {project.po_number && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-[#6E6963]">N° BC / Marché</span>
+                          <span className="rounded-[4px] border border-[#DDD8CE] bg-[#FAF9F6] px-2 py-0.5 font-mono text-xs font-medium text-[#181715]">
+                            {project.po_number}
+                          </span>
+                        </div>
+                      )}
+                      {project.client_ice && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-[#6E6963]">ICE Client</span>
+                          <span className="font-mono text-xs text-[#181715]">{project.client_ice}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             </div>
@@ -1258,6 +1291,41 @@ const ProjectDetails = () => {
                   placeholder="Ex. Casablanca — Technopark"
                   className="w-full rounded-[5px] border border-[#D6D1C7] bg-white px-3 py-2 text-sm text-[#181715]"
                 />
+              </div>
+              <div className="grid grid-cols-1 gap-3 rounded-[5px] border border-[#E3DFD7] bg-[#FAF9F6] p-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#44403B]">
+                    Client
+                  </label>
+                  <input
+                    value={editForm.client_name}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, client_name: e.target.value }))}
+                    placeholder="Groupe Atlas SA"
+                    className="w-full rounded-[4px] border border-[#D6D1C7] bg-white px-2.5 py-1.5 text-xs text-[#181715]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#44403B]">
+                    N° BC / Marché
+                  </label>
+                  <input
+                    value={editForm.po_number}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, po_number: e.target.value }))}
+                    placeholder="BC-2026-1048"
+                    className="w-full rounded-[4px] border border-[#D6D1C7] bg-white px-2.5 py-1.5 font-mono text-xs text-[#181715]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#44403B]">
+                    ICE Client
+                  </label>
+                  <input
+                    value={editForm.client_ice}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, client_ice: e.target.value }))}
+                    placeholder="0015..."
+                    className="w-full rounded-[4px] border border-[#D6D1C7] bg-white px-2.5 py-1.5 font-mono text-xs text-[#181715]"
+                  />
+                </div>
               </div>
               <div className="flex justify-end gap-2 border-t border-[#EFECE6] pt-4">
                 <Button

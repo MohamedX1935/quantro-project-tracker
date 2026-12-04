@@ -1,7 +1,8 @@
 import React, { useState, ReactNode } from 'react';
-import { LogOut, Menu, X } from 'lucide-react';
+import { LogOut, Menu, X, Building2 } from 'lucide-react';
 import { QuantroBrand } from '@/components/QuantroMark';
-import type { User } from '@/contexts/AuthContext';
+import { useAuth, type User } from '@/contexts/AuthContext';
+import { useOrganization } from '@/contexts/OrganizationContext';
 
 export interface NavItem {
   id: string;
@@ -23,7 +24,7 @@ interface AppShellProps {
 }
 
 const ROLE_LABELS: Record<User['role'], string> = {
-  root: 'Super-Admin',
+  root: 'Super-Admin Quantro',
   admin: 'Direction',
   employee: 'Collaborateur',
 };
@@ -40,6 +41,10 @@ export const AppShell = ({
   children,
 }: AppShellProps) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { activeOrgId, setActiveOrgId } = useAuth();
+  const { organization, organizations, logoUrl } = useOrganization();
+
+  const accentColor = organization?.brand_color || '#C84B31';
 
   const displayName =
     user.firstName && user.lastName
@@ -62,9 +67,32 @@ export const AppShell = ({
 
   const renderSidebarContent = () => (
     <div className="flex h-full flex-col bg-[#161513] text-[#D7D2CA]">
-      {/* Brand header */}
+      {/* Brand header (White-label aware) */}
       <div className="flex h-16 items-center justify-between border-b border-[#262421] px-5">
-        <QuantroBrand variant="dark" subtitle="Opérations" />
+        {logoUrl && organization ? (
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-8 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[4px] bg-white p-1">
+              <img
+                src={logoUrl}
+                alt={organization.name}
+                className="max-h-full max-w-full object-contain"
+              />
+            </div>
+            <div className="min-w-0">
+              <p className="truncate font-display text-sm font-semibold text-[#F6F4EF]">
+                {organization.name}
+              </p>
+              <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#7C7770]">
+                Quantro B2B
+              </p>
+            </div>
+          </div>
+        ) : (
+          <QuantroBrand
+            variant="dark"
+            subtitle={organization?.name || 'Opérations'}
+          />
+        )}
         <button
           type="button"
           onClick={() => setMobileMenuOpen(false)}
@@ -74,6 +102,27 @@ export const AppShell = ({
           <X className="h-5 w-5" />
         </button>
       </div>
+
+      {/* Sélecteur rapide d'entreprise cliente pour Super-Admin root */}
+      {user.role === 'root' && organizations.length > 0 && (
+        <div className="border-b border-[#262421] bg-[#1B1917] px-4 py-3">
+          <label className="mb-1.5 flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#8E8982]">
+            <Building2 className="h-3 w-3 text-[#C84B31]" />
+            Espace PME actif
+          </label>
+          <select
+            value={activeOrgId || ''}
+            onChange={(e) => setActiveOrgId(e.target.value)}
+            className="w-full rounded-[4px] border border-[#34312C] bg-[#161513] px-2.5 py-1.5 text-xs font-medium text-[#F6F4EF] focus:border-[#C84B31] focus:outline-none"
+          >
+            {organizations.map((org) => (
+              <option key={org.id} value={org.id}>
+                {org.name} ({org.plan.toUpperCase()})
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {/* Navigation */}
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-5" aria-label="Navigation principale">
@@ -99,7 +148,8 @@ export const AppShell = ({
             >
               {isActive && (
                 <span
-                  className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-[#C84B31]"
+                  className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r"
+                  style={{ backgroundColor: accentColor }}
                   aria-hidden="true"
                 />
               )}
@@ -112,7 +162,10 @@ export const AppShell = ({
                 <span>{item.label}</span>
               </span>
               {typeof item.badge === 'number' && item.badge > 0 && (
-                <span className="rounded bg-[#C84B31] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[#F6F4EF]">
+                <span
+                  className="rounded px-1.5 py-0.5 font-mono text-[11px] font-medium text-[#F6F4EF]"
+                  style={{ backgroundColor: accentColor }}
+                >
                   {item.badge}
                 </span>
               )}
@@ -129,7 +182,7 @@ export const AppShell = ({
           </div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium text-[#F6F4EF]">{displayName}</p>
-            <p className="font-mono text-[10.5px] uppercase tracking-[0.08em] text-[#8E8982]">
+            <p className="truncate font-mono text-[10.5px] uppercase tracking-[0.08em] text-[#8E8982]">
               {ROLE_LABELS[user.role]}
             </p>
           </div>
@@ -150,7 +203,7 @@ export const AppShell = ({
   return (
     <div className="flex min-h-screen bg-[#F6F4EF] text-[#181715]">
       {/* Desktop Sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] border-r border-[#262421] lg:block">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[252px] border-r border-[#262421] lg:block">
         {renderSidebarContent()}
       </aside>
 
@@ -161,14 +214,14 @@ export const AppShell = ({
             className="fixed inset-0 bg-[#161513]/60"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="fixed inset-y-0 left-0 z-50 w-[264px] border-r border-[#262421]">
+          <aside className="fixed inset-y-0 left-0 z-50 w-[268px] border-r border-[#262421]">
             {renderSidebarContent()}
           </aside>
         </div>
       )}
 
       {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col lg:pl-[248px]">
+      <div className="flex min-w-0 flex-1 flex-col lg:pl-[252px]">
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-[#E3DFD7] bg-[#F6F4EF]/95 px-4 sm:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button

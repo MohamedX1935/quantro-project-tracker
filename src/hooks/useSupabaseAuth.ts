@@ -17,6 +17,7 @@ const mapAppUser = (row: {
   first_name: string | null;
   last_name: string | null;
   specialty?: string | null;
+  organization_id?: string | null;
   created_at: string;
 }): User => ({
   id: row.id,
@@ -26,19 +27,20 @@ const mapAppUser = (row: {
   firstName: row.first_name ?? undefined,
   lastName: row.last_name ?? undefined,
   specialty: row.specialty ?? undefined,
+  organizationId: row.organization_id ?? undefined,
   createdAt: row.created_at,
 });
 
 export const useSupabaseAuth = () => {
   const [user, setUser] = useState<User | null>(null);
-  const [users, setUsers] = useState<User[]>([]);
+  const [allUsers, setAllUsers] = useState<User[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const loadedUserIdRef = useRef<string | null>(null);
 
   const fetchUsers = useCallback(async () => {
     const { data, error } = await supabase
       .from('app_users')
-      .select('id, username, role, email, first_name, last_name, specialty, created_at')
+      .select('id, username, role, email, first_name, last_name, specialty, organization_id, created_at')
       .order('created_at', { ascending: true });
 
     if (error) {
@@ -46,7 +48,7 @@ export const useSupabaseAuth = () => {
       return;
     }
 
-    setUsers((data ?? []).map(mapAppUser));
+    setAllUsers((data ?? []).map(mapAppUser));
   }, []);
 
   const loadSessionProfile = useCallback(
@@ -54,13 +56,11 @@ export const useSupabaseAuth = () => {
       if (!userId) {
         loadedUserIdRef.current = null;
         setUser(null);
-        setUsers([]);
+        setAllUsers([]);
         setIsLoading(false);
         return;
       }
 
-      // Éviter de recharger le profil (et de provoquer un re-render global)
-      // lorsque Supabase réémet SIGNED_IN / TOKEN_REFRESHED au retour sur l'onglet
       if (!force && loadedUserIdRef.current === userId) {
         setIsLoading(false);
         return;
@@ -69,7 +69,7 @@ export const useSupabaseAuth = () => {
       try {
         const { data, error } = await supabase
           .from('app_users')
-          .select('id, username, role, email, first_name, last_name, specialty, created_at')
+          .select('id, username, role, email, first_name, last_name, specialty, organization_id, created_at')
           .eq('id', userId)
           .single();
 
@@ -77,7 +77,7 @@ export const useSupabaseAuth = () => {
           console.error('Profile not found for authenticated user:', error);
           loadedUserIdRef.current = null;
           setUser(null);
-          setUsers([]);
+          setAllUsers([]);
           return;
         }
 
@@ -144,10 +144,10 @@ export const useSupabaseAuth = () => {
     loadedUserIdRef.current = null;
     await supabase.auth.signOut();
     setUser(null);
-    setUsers([]);
+    setAllUsers([]);
   };
 
-  const createUser = async (userData: {
+  const createUserDetailed = async (userData: {
     username: string;
     password: string;
     role: 'admin' | 'employee';
@@ -155,7 +155,8 @@ export const useSupabaseAuth = () => {
     firstName?: string;
     lastName?: string;
     specialty?: string;
-  }): Promise<boolean> => {
+    organizationId?: string;
+  }): Promise<{ success: boolean; error?: string }> => {
     try {
       const { data, error } = await supabase.functions.invoke('admin-users', {
         body: {
@@ -167,20 +168,36 @@ export const useSupabaseAuth = () => {
           firstName: userData.firstName?.trim() || undefined,
           lastName: userData.lastName?.trim() || undefined,
           specialty: userData.specialty?.trim() || undefined,
+          organizationId: userData.organizationId || undefined,
         },
       });
 
       if (error || data?.error) {
-        console.error('Error creating user:', error ?? data?.error);
-        return false;
+        const msg = data?.error || error?.message || 'Impossible de créer cet utilisateur';
+        console.error('Error creating user:', msg);
+        return { success: false, error: msg };
       }
 
       await fetchUsers();
-      return true;
-    } catch (err) {
+      return { success: true };
+    } catch (err: any) {
       console.error('Error creating user:', err);
-      return false;
+      return { success: false, error: err?.message || 'Erreur réseau' };
     }
+  };
+
+  const createUser = async (userData: {
+    username: string;
+    password: string;
+    role: 'admin' | 'employee';
+    email?: string;
+    firstName?: string;
+    lastName?: string;
+    specialty?: string;
+    organizationId?: string;
+  }): Promise<boolean> => {
+    const res = await createUserDetailed(userData);
+    return res.success;
   };
 
   const deleteUser = async (userId: string): Promise<boolean> => {
@@ -207,11 +224,12 @@ export const useSupabaseAuth = () => {
 
   return {
     user,
-    users,
+    allUsers,
     isLoading,
     loginUser,
     logoutUser,
     createUser,
+    createUserDetailed,
     deleteUser,
     refreshUsers: fetchUsers,
   };

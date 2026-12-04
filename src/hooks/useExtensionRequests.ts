@@ -33,7 +33,7 @@ export const useExtensionRequests = () => {
   const [requests, setRequests] = useState<ExtensionRequest[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const { user } = useAuth();
+  const { user, activeOrgId } = useAuth();
 
   const fetchExtensionRequests = async () => {
     setIsLoading(true);
@@ -58,6 +58,8 @@ export const useExtensionRequests = () => {
       // Si c'est un employé, ne récupérer que ses demandes
       if (user?.role === 'employee') {
         query = query.eq('employee_id', user.id);
+      } else if (activeOrgId) {
+        query = query.eq('organization_id', activeOrgId);
       }
 
       const { data: requestsData, error } = await query.order('created_at', { ascending: false });
@@ -240,7 +242,7 @@ export const useExtensionRequests = () => {
     if (user) {
       fetchExtensionRequests();
     }
-  }, [user]);
+  }, [user, activeOrgId]);
 
   return {
     requests,

@@ -37,7 +37,8 @@ import { toast } from "@/hooks/use-toast";
 import ConfirmDialog from "@/components/ConfirmDialog";
 
 const UserManagement = () => {
-  const { users, createUser, deleteUser } = useAuth();
+  const { user: currentUser, users, createUserDetailed, deleteUser } = useAuth();
+  const isRoot = currentUser?.role === "root";
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
@@ -89,10 +90,10 @@ const UserManagement = () => {
     }
 
     setIsCreating(true);
-    const success = await createUser(newUser);
+    const res = await createUserDetailed(newUser);
     setIsCreating(false);
 
-    if (success) {
+    if (res.success) {
       toast({
         title: "Utilisateur créé",
         description: `Le compte ${newUser.username} a été créé avec succès.`,
@@ -108,7 +109,7 @@ const UserManagement = () => {
       });
       setIsCreateDialogOpen(false);
     } else {
-      setError("Impossible de créer cet utilisateur (identifiant ou email déjà utilisé).");
+      setError(res.error || "Impossible de créer cet utilisateur (identifiant ou email déjà utilisé).");
     }
   };
 
@@ -225,7 +226,7 @@ const UserManagement = () => {
           continue;
         }
 
-        const success = await createUser({
+        const res = await createUserDetailed({
           username: userData.username,
           password: userData.password,
           role: userData.role as "admin" | "employee",
@@ -235,10 +236,10 @@ const UserManagement = () => {
           specialty: userData.specialty || "",
         });
 
-        if (success) {
+        if (res.success) {
           successCount++;
         } else {
-          errors.push(`Échec pour ${userData.username} (déjà existant)`);
+          errors.push(`${userData.username} : ${res.error || "échec"}`);
           errorCount++;
         }
       }
@@ -587,7 +588,9 @@ const UserManagement = () => {
                       </div>
                     </div>
 
-                    {account.role !== "root" && (
+                    {account.role !== "root" &&
+                      (isRoot || account.role === "employee") &&
+                      account.id !== currentUser?.id && (
                       <Button
                         variant="outline"
                         size="sm"

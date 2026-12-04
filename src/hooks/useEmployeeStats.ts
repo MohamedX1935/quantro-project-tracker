@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
 import { STATS_CHANGED_EVENT } from '@/hooks/useAdminStats';
 
 export interface EmployeeProject {
@@ -146,6 +147,7 @@ export const useEmployeeStats = (employeeId?: string) => {
 
 // Hook pour obtenir les statistiques de tous les employés (pour TeamDashboard)
 export const useAllEmployeesStats = () => {
+  const { activeOrgId } = useAuth();
   const [employeesStats, setEmployeesStats] = useState<Record<string, EmployeeStats>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -155,13 +157,25 @@ export const useAllEmployeesStats = () => {
     setError(null);
 
     try {
+      let empQ = supabase.from('app_users').select('id, username').eq('role', 'employee');
+      let tasksQ = supabase
+        .from('project_tasks')
+        .select('id, project_id, assignee_id, title, description, status, deadline, priority, closed_by_admin');
+      let assignsQ = supabase.from('project_assignments').select('project_id, employee_id');
+      let reportsQ = supabase.from('task_reports').select('employee_id, time_spent');
+
+      if (activeOrgId) {
+        empQ = empQ.eq('organization_id', activeOrgId);
+        tasksQ = tasksQ.eq('organization_id', activeOrgId);
+        assignsQ = assignsQ.eq('organization_id', activeOrgId);
+        reportsQ = reportsQ.eq('organization_id', activeOrgId);
+      }
+
       const [employeesRes, tasksRes, assignmentsRes, reportsRes] = await Promise.all([
-        supabase.from('app_users').select('id, username').eq('role', 'employee'),
-        supabase
-          .from('project_tasks')
-          .select('id, project_id, assignee_id, title, description, status, deadline, priority, closed_by_admin'),
-        supabase.from('project_assignments').select('project_id, employee_id'),
-        supabase.from('task_reports').select('employee_id, time_spent'),
+        empQ,
+        tasksQ,
+        assignsQ,
+        reportsQ,
       ]);
 
       if (employeesRes.error) throw employeesRes.error;
@@ -242,7 +256,7 @@ export const useAllEmployeesStats = () => {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [activeOrgId]);
 
   useEffect(() => {
     fetchAllEmployeesStats();

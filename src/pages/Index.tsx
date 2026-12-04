@@ -13,6 +13,8 @@ import {
   ArrowUpRight,
   CheckSquare,
   ShieldCheck,
+  Palette,
+  Building2,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAdminStats } from "@/hooks/useAdminStats";
@@ -25,6 +27,8 @@ import ExtensionRequestsManager from "@/components/ExtensionRequestsManager";
 import TaskReportsViewer from "@/components/TaskReportsViewer";
 import EmployeeTasks from "@/components/EmployeeTasks";
 import WeeklyPlanning from "@/components/WeeklyPlanning";
+import OrganizationSettings from "@/components/OrganizationSettings";
+import OrganizationsManager from "@/components/OrganizationsManager";
 
 const SECTION_META: Record<string, { title: string; subtitle: string }> = {
   dashboard: {
@@ -52,8 +56,16 @@ const SECTION_META: Record<string, { title: string; subtitle: string }> = {
     subtitle: "Comptes rendus de fin de tâche, validations, pièces jointes et exports PDF / Word",
   },
   users: {
-    title: "Utilisateurs",
-    subtitle: "Gestion des comptes administrateurs et collaborateurs",
+    title: "Comptes & Accès",
+    subtitle: "Gestion des comptes chefs de projet et collaborateurs dans le quota de votre forfait",
+  },
+  branding: {
+    title: "Entreprise & Marque blanche",
+    subtitle: "Logo, couleur de marque et mentions légales marocaines (ICE, RC, IF) sur vos PV PDF et Word",
+  },
+  organizations: {
+    title: "Portefeuille PME clientes",
+    subtitle: "Console Super-Admin : provisioning en 30s, forfaits MAD et espaces multi-entreprises",
   },
 };
 
@@ -72,7 +84,17 @@ const EMPLOYEE_META: Record<string, { title: string; subtitle: string }> = {
   },
 };
 
-const VALID_ADMIN_TABS = ["dashboard", "projects", "planning", "team", "extensions", "reports", "users"] as const;
+const VALID_ADMIN_TABS = [
+  "dashboard",
+  "projects",
+  "planning",
+  "team",
+  "extensions",
+  "reports",
+  "users",
+  "branding",
+  "organizations",
+] as const;
 const VALID_EMPLOYEE_TABS = ["tasks", "extensions", "reports"] as const;
 
 const Index = () => {
@@ -182,10 +204,12 @@ const Index = () => {
       icon: FileText,
       badge: stats.pendingReports,
     },
+    { id: "users", label: "Comptes", icon: ShieldCheck },
+    { id: "branding", label: "Marque blanche", icon: Palette },
   ];
 
   if (user.role === "root") {
-    adminNav.push({ id: "users", label: "Utilisateurs", icon: ShieldCheck });
+    adminNav.push({ id: "organizations", label: "PME clientes", icon: Building2 });
   }
 
   const meta = SECTION_META[activeTab] ?? SECTION_META.dashboard;
@@ -416,7 +440,11 @@ const Index = () => {
       {activeTab === "team" && <TeamDashboard />}
       {activeTab === "extensions" && <ExtensionRequestsManager onUpdated={refreshStats} />}
       {activeTab === "reports" && <TaskReportsViewer onUpdated={refreshStats} />}
-      {activeTab === "users" && user.role === "root" && <UserManagement />}
+      {activeTab === "users" && <UserManagement />}
+      {activeTab === "branding" && <OrganizationSettings />}
+      {activeTab === "organizations" && user.role === "root" && (
+        <OrganizationsManager onSwitchedOrganization={() => setActiveTab("dashboard")} />
+      )}
     </AppShell>
   );
 };

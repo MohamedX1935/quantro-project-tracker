@@ -42,6 +42,7 @@ import {
 } from "lucide-react";
 import { useTaskReports, type TaskReport, type CreateReportInput } from "@/hooks/useTaskReports";
 import { useAuth } from "@/contexts/AuthContext";
+import { useOrganization } from "@/contexts/OrganizationContext";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
 import TaskReportDialog from "@/components/TaskReportDialog";
@@ -71,6 +72,7 @@ interface TaskReportsViewerProps {
 const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { branding } = useOrganization();
   const isAdmin = user?.role === "admin" || user?.role === "root";
   const isRoot = user?.role === "root";
 
@@ -154,6 +156,8 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
         (r.reference_code?.toLowerCase().includes(q) ?? false) ||
         (r.task?.title.toLowerCase().includes(q) ?? false) ||
         (r.task?.project?.name.toLowerCase().includes(q) ?? false) ||
+        (r.task?.project?.client_name?.toLowerCase().includes(q) ?? false) ||
+        (r.task?.project?.po_number?.toLowerCase().includes(q) ?? false) ||
         formatPerson(r.employee).toLowerCase().includes(q) ||
         r.summary.toLowerCase().includes(q)
       );
@@ -200,7 +204,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
     setExportingKey(key);
     try {
       const { exportReportToPdf } = await import("@/lib/reportExporters");
-      const fileName = await exportReportToPdf(report);
+      const fileName = await exportReportToPdf(report, branding);
       toast({
         title: "Export PDF réussi",
         description: `Fichier ${fileName} téléchargé.`,
@@ -222,7 +226,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
     setExportingKey(key);
     try {
       const { exportReportToDocx } = await import("@/lib/reportExporters");
-      const fileName = await exportReportToDocx(report);
+      const fileName = await exportReportToDocx(report, branding);
       toast({
         title: "Export Word réussi",
         description: `Fichier ${fileName} téléchargé.`,
@@ -246,7 +250,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
     setExportingKey("consolidated");
     try {
       const { exportConsolidatedProjectPdf } = await import("@/lib/reportExporters");
-      const fileName = await exportConsolidatedProjectPdf(projName, filteredReports);
+      const fileName = await exportConsolidatedProjectPdf(projName, filteredReports, branding);
       toast({
         title: "Dossier projet généré",
         description: `${fileName} (${filteredReports.length} rapport(s) consolidé(s)).`,
@@ -680,6 +684,11 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                         <Badge className="rounded-[4px] border border-[#DDD8CE] bg-[#EFECE6] text-[10.5px] font-medium text-[#57534E] hover:bg-[#EFECE6]">
                           <Lock className="mr-1 h-2.5 w-2.5" />
                           Tâche clôturée
+                        </Badge>
+                      )}
+                      {report.task?.project?.po_number && (
+                        <Badge className="rounded-[4px] border border-[#DDD8CE] bg-[#FAF9F6] font-mono text-[10px] font-medium text-[#44403B] hover:bg-[#FAF9F6]">
+                          {report.task.project.po_number}
                         </Badge>
                       )}
                     </div>

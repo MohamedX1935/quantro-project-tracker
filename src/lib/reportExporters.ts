@@ -1,5 +1,6 @@
 import { supabase } from '@/integrations/supabase/client';
 import type { TaskReport } from '@/hooks/useTaskReports';
+import type { WhiteLabelBranding } from '@/contexts/OrganizationContext';
 import {
   buildExecutiveSummary,
   computeScheduleVariance,
@@ -19,10 +20,95 @@ interface LoadedImage {
   height: number;
 }
 
-/**
- * Télécharge une pièce jointe image depuis le bucket privé Supabase et la normalise en PNG via Canvas
- * (permet d'intégrer proprement WebP, PNG, JPEG dans jsPDF ET Word .docx sans erreur de codec).
- */
+interface LoadedLogo {
+  dataUrl: string;
+  bytes: Uint8Array;
+  width: number;
+  height: number;
+}
+
+function hexToRgb(hex?: string | null): [number, number, number] {
+  const clean = (hex || '#C84B31').replace('#', '').trim();
+  if (!/^[0-9A-Fa-f]{6}$/.test(clean)) return [200, 75, 49];
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+function cleanHexNoHash(hex?: string | null): string {
+  const clean = (hex || '#C84B31').replace('#', '').trim().toUpperCase();
+  return /^[0-9A-F]{6}$/.test(clean) ? clean : 'C84B31';
+}
+
+function buildLegalIdentityLine(branding?: WhiteLabelBranding): string {
+  if (!branding) return 'Quantro — Suivi de projets & opérations';
+  const parts = [
+    branding.legalName || branding.organizationName,
+    branding.ice ? `ICE : ${branding.ice}` : null,
+    branding.rc ? `RC : ${branding.rc}` : null,
+    branding.taxId ? `IF : ${branding.taxId}` : null,
+    branding.patente ? `TP : ${branding.patente}` : null,
+    branding.phone ? `Tél : ${branding.phone}` : null,
+  ].filter(Boolean);
+  return parts.join(' · ') || branding.organizationName;
+}
+
+async function blobToNormalizedPng(blob: Blob, maxDim = 1100): Promise<Omit<LoadedImage, 'attachment'> | null> {
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = objectUrl;
+    });
+
+    const ratio = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const targetW = Math.max(1, Math.round((img.naturalWidth || 600) * ratio));
+    const targetH = Math.max(1, Math.round((img.naturalHeight || 400) * ratio));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    const dataUrl = canvas.toDataURL('image/png', 0.92);
+    const pngBlob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/png', 0.92)
+    );
+    if (!pngBlob) return null;
+    const arrayBuf = await pngBlob.arrayBuffer();
+
+    return {
+      dataUrl,
+      bytes: new Uint8Array(arrayBuf),
+      width: targetW,
+      height: targetH,
+    };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+async function loadBrandLogo(logoPath?: string | null): Promise<LoadedLogo | null> {
+  if (!logoPath) return null;
+  try {
+    const { data: blob, error } = await supabase.storage.from('org-assets').download(logoPath);
+    if (error || !blob) return null;
+    return await blobToNormalizedPng(blob, 500);
+  } catch (err) {
+    console.warn('Impossible de charger le logo entreprise:', err);
+    return null;
+  }
+}
+
 async function loadReportImages(attachments: ReportAttachment[]): Promise<LoadedImage[]> {
   const imageAttachments = attachments.filter(isImageAttachment);
   const loaded: LoadedImage[] = [];
@@ -34,48 +120,9 @@ async function loadReportImages(attachments: ReportAttachment[]): Promise<Loaded
         .download(att.path);
 
       if (error || !blob) continue;
-
-      const objectUrl = URL.createObjectURL(blob);
-      try {
-        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const el = new Image();
-          el.onload = () => resolve(el);
-          el.onerror = reject;
-          el.src = objectUrl;
-        });
-
-        // Limiter la résolution max pour garder des PDF/DOCX rapides et légers
-        const maxDim = 1100;
-        const ratio = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
-        const targetW = Math.max(1, Math.round((img.naturalWidth || 600) * ratio));
-        const targetH = Math.max(1, Math.round((img.naturalHeight || 400) * ratio));
-
-        const canvas = document.createElement('canvas');
-        canvas.width = targetW;
-        canvas.height = targetH;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) continue;
-
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, targetW, targetH);
-        ctx.drawImage(img, 0, 0, targetW, targetH);
-
-        const dataUrl = canvas.toDataURL('image/png', 0.92);
-        const pngBlob = await new Promise<Blob | null>((resolve) =>
-          canvas.toBlob((b) => resolve(b), 'image/png', 0.92)
-        );
-        if (!pngBlob) continue;
-        const arrayBuf = await pngBlob.arrayBuffer();
-
-        loaded.push({
-          attachment: att,
-          dataUrl,
-          bytes: new Uint8Array(arrayBuf),
-          width: targetW,
-          height: targetH,
-        });
-      } finally {
-        URL.revokeObjectURL(objectUrl);
+      const norm = await blobToNormalizedPng(blob, 1100);
+      if (norm) {
+        loaded.push({ attachment: att, ...norm });
       }
     } catch (err) {
       console.warn('Impossible de charger une image pour l’export:', att.name, err);
@@ -106,18 +153,27 @@ function buildSafeFilename(prefix: string, title: string, ext: string): string {
 }
 
 /**
- * Exporte un rapport de fin de tâche en PDF professionnel mis en page (jsPDF)
+ * Exporte un rapport de fin de tâche / PV en PDF professionnel (Marque Blanche + Rapprochement DAF)
  */
-export async function exportReportToPdf(report: TaskReport): Promise<string> {
+export async function exportReportToPdf(
+  report: TaskReport,
+  branding?: WhiteLabelBranding
+): Promise<string> {
   const { jsPDF } = await import('jspdf');
-  const images = await loadReportImages(report.attachments);
+  const [images, logo] = await Promise.all([
+    loadReportImages(report.attachments),
+    loadBrandLogo(branding?.logoPath),
+  ]);
+
+  const brandName = (branding?.organizationName || 'QUANTRO').toUpperCase();
+  const [ar, ag, ab] = hexToRgb(branding?.brandColor);
 
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const margin = 16;
   const contentW = pageW - margin * 2;
-  const bottomLimit = pageH - 20;
+  const bottomLimit = pageH - 24;
 
   let y = 0;
 
@@ -128,37 +184,60 @@ export async function exportReportToPdf(report: TaskReport): Promise<string> {
     }
   };
 
-  // --- EN-TÊTE OBSIDIENNE QUANTRO ---
+  // --- EN-TÊTE MARQUE BLANCHE ---
   doc.setFillColor(22, 21, 19); // #161513
   doc.rect(0, 0, pageW, 34, 'F');
-  // Filet Terracotta en bas de l'en-tête
-  doc.setFillColor(200, 75, 49); // #C84B31
-  doc.rect(0, 34, pageW, 1.4, 'F');
+  doc.setFillColor(ar, ag, ab);
+  doc.rect(0, 34, pageW, 1.5, 'F');
 
-  // Emblème 4 quadrants Quantro (vectoriel natif)
-  const lx = margin;
-  const ly = 9.5;
-  doc.setFillColor(36, 34, 31);
-  doc.roundedRect(lx, ly, 12, 12, 1.8, 1.8, 'F');
-  doc.setFillColor(246, 244, 239);
-  doc.rect(lx + 2, ly + 2, 3.4, 3.4, 'F');
-  doc.setFillColor(120, 115, 108);
-  doc.rect(lx + 6.6, ly + 2, 3.4, 3.4, 'F');
-  doc.rect(lx + 2, ly + 6.6, 3.4, 3.4, 'F');
-  doc.setFillColor(200, 75, 49);
-  doc.rect(lx + 6.6, ly + 6.6, 3.4, 3.4, 'F');
+  let titleStartX = margin;
+  if (logo) {
+    // Cartouche blanc propre pour logo client
+    const boxW = 22;
+    const boxH = 14;
+    const lx = margin;
+    const ly = 9.5;
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(lx, ly, boxW, boxH, 1.5, 1.5, 'F');
+    const scale = Math.min((boxW - 3) / logo.width, (boxH - 2.5) / logo.height);
+    const dw = logo.width * scale;
+    const dh = logo.height * scale;
+    doc.addImage(
+      logo.dataUrl,
+      'PNG',
+      lx + (boxW - dw) / 2,
+      ly + (boxH - dh) / 2,
+      dw,
+      dh
+    );
+    titleStartX = margin + boxW + 4;
+  } else {
+    // Emblème géométrique aux couleurs de l'entreprise
+    const lx = margin;
+    const ly = 10;
+    doc.setFillColor(36, 34, 31);
+    doc.roundedRect(lx, ly, 12, 12, 1.8, 1.8, 'F');
+    doc.setFillColor(246, 244, 239);
+    doc.rect(lx + 2, ly + 2, 3.4, 3.4, 'F');
+    doc.setFillColor(120, 115, 108);
+    doc.rect(lx + 6.6, ly + 2, 3.4, 3.4, 'F');
+    doc.rect(lx + 2, ly + 6.6, 3.4, 3.4, 'F');
+    doc.setFillColor(ar, ag, ab);
+    doc.rect(lx + 6.6, ly + 6.6, 3.4, 3.4, 'F');
+    titleStartX = margin + 15.5;
+  }
 
-  // Titre & sous-titre
   doc.setTextColor(246, 244, 239);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15);
-  doc.text('QUANTRO', lx + 16, 15.2);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(175, 170, 162);
-  doc.text('RAPPORT D’INTERVENTION ET DE FIN DE TÂCHE', lx + 16, 20.8);
+  doc.setFontSize(13.5);
+  const clippedBrand = doc.splitTextToSize(brandName, 95)[0] || brandName;
+  doc.text(clippedBrand, titleStartX, 15.5);
 
-  // Référence + date à droite
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.2);
+  doc.setTextColor(175, 170, 162);
+  doc.text('PROCÈS-VERBAL & RAPPORT D’INTERVENTION', titleStartX, 21);
+
   const refCode = report.reference_code || `QTR-${report.id.slice(0, 6).toUpperCase()}`;
   const emitDate = new Date(report.created_at).toLocaleDateString('fr-FR', {
     day: '2-digit',
@@ -168,20 +247,24 @@ export async function exportReportToPdf(report: TaskReport): Promise<string> {
   doc.setFont('courier', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(246, 244, 239);
-  doc.text(refCode, pageW - margin, 15, { align: 'right' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(175, 170, 162);
-  doc.text(`Émis le ${emitDate}`, pageW - margin, 20.5, { align: 'right' });
+  doc.text(refCode, pageW - margin, 14.5, { align: 'right' });
 
-  // Badges de statut dans le bandeau droit
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.2);
+  doc.setTextColor(175, 170, 162);
+  doc.text(`Émis le ${emitDate}`, pageW - margin, 20, { align: 'right' });
+
   const deliveryMeta = DELIVERY_META[report.delivery_status] ?? DELIVERY_META.conforme;
   const reviewMeta = REVIEW_META[report.review_status] ?? REVIEW_META.en_attente;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
-  const badgeText = `${deliveryMeta.shortLabel.toUpperCase()}  ·  ${reviewMeta.label.toUpperCase()}`;
-  doc.setTextColor(240, 180, 155);
-  doc.text(badgeText, pageW - margin, 27.5, { align: 'right' });
+  doc.setTextColor(235, 210, 195);
+  doc.text(
+    `${deliveryMeta.shortLabel.toUpperCase()}  ·  ${reviewMeta.label.toUpperCase()}`,
+    pageW - margin,
+    27,
+    { align: 'right' }
+  );
 
   y = 43;
 
@@ -193,18 +276,35 @@ export async function exportReportToPdf(report: TaskReport): Promise<string> {
   doc.text(titleLines, margin, y);
   y += titleLines.length * 6 + 3;
 
-  // --- CARTOUCHE DE MÉTADONNÉES (tableau 2 colonnes) ---
+  // --- CARTOUCHE MÉTADONNÉES + RÉFÉRENCES CLIENT & BC (Rapprochement DAF) ---
   const variance = computeScheduleVariance(report.task?.deadline, report.created_at);
   const employeeName = formatPerson(report.employee);
   const employeeLabel = report.employee?.specialty
     ? `${employeeName} (${report.employee.specialty})`
     : employeeName;
 
-  const metaRows: [string, string, string, string][] = [
-    ['Projet', report.task?.project?.name || 'Non spécifié', 'Intervenant', employeeLabel],
+  const proj = report.task?.project;
+  const metaRows: [string, string, string, string][] = [];
+
+  if (proj?.client_name || proj?.po_number || proj?.client_ice) {
+    const clientDisplay = proj?.client_name
+      ? `${proj.client_name}${proj.client_ice ? ` (ICE : ${proj.client_ice})` : ''}`
+      : proj?.client_ice
+      ? `ICE : ${proj.client_ice}`
+      : 'Non renseigné';
+    metaRows.push([
+      'Client / Maître d’ouvrage',
+      clientDisplay,
+      'N° BC / Marché / Contrat',
+      proj?.po_number || 'Non spécifié',
+    ]);
+  }
+
+  metaRows.push(
+    ['Projet / Chantier', proj?.name || 'Non spécifié', 'Intervenant', employeeLabel],
     [
       'Localisation / Site',
-      report.location || report.task?.project?.location || 'Non spécifiée',
+      report.location || proj?.location || 'Non spécifiée',
       'Temps consacré',
       formatTimeSpent(report.time_spent),
     ],
@@ -216,13 +316,8 @@ export async function exportReportToPdf(report: TaskReport): Promise<string> {
       'Auto-évaluation',
       formatQualityLabel(report.quality_rating),
     ],
-    [
-      'État de livraison',
-      deliveryMeta.label,
-      'Statut validation',
-      reviewMeta.label,
-    ],
-  ];
+    ['État de livraison', deliveryMeta.label, 'Statut validation', reviewMeta.label]
+  );
 
   const colW = contentW / 2;
   const rowH = 11;
@@ -236,23 +331,21 @@ export async function exportReportToPdf(report: TaskReport): Promise<string> {
     doc.rect(margin, y, contentW, rowH, 'FD');
     doc.line(margin + colW, y, margin + colW, y + rowH);
 
-    // Col 1
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.2);
+    doc.setFontSize(7);
     doc.setTextColor(110, 105, 99);
     doc.text(k1.toUpperCase(), margin + 3, y + 4);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9);
+    doc.setFontSize(8.8);
     doc.setTextColor(24, 23, 21);
     doc.text(doc.splitTextToSize(v1, colW - 6)[0] || '', margin + 3, y + 8.8);
 
-    // Col 2
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.2);
+    doc.setFontSize(7);
     doc.setTextColor(110, 105, 99);
     doc.text(k2.toUpperCase(), margin + colW + 3, y + 4);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9);
+    doc.setFontSize(8.8);
     doc.setTextColor(24, 23, 21);
     doc.text(doc.splitTextToSize(v2, colW - 6)[0] || '', margin + colW + 3, y + 8.8);
 
@@ -266,7 +359,7 @@ export async function exportReportToPdf(report: TaskReport): Promise<string> {
     report.generated_report?.trim() ||
     buildExecutiveSummary({
       taskTitle: report.task?.title,
-      projectName: report.task?.project?.name,
+      projectName: proj?.name,
       employeeName,
       deliveryStatus: report.delivery_status,
       timeSpent: report.time_spent,
@@ -282,14 +375,14 @@ export async function exportReportToPdf(report: TaskReport): Promise<string> {
   const execBoxH = execLines.length * 4.6 + 11;
   ensureSpace(execBoxH + 4);
 
-  doc.setFillColor(251, 241, 238); // #FBF1EE
+  doc.setFillColor(250, 248, 244);
   doc.rect(margin, y, contentW, execBoxH, 'F');
-  doc.setFillColor(200, 75, 49); // #C84B31
+  doc.setFillColor(ar, ag, ab);
   doc.rect(margin, y, 1.6, execBoxH, 'F');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
-  doc.setTextColor(180, 54, 34);
+  doc.setTextColor(ar, ag, ab);
   doc.text('SYNTHÈSE EXÉCUTIVE', margin + 5, y + 5.5);
 
   doc.setFont('helvetica', 'normal');
@@ -298,19 +391,18 @@ export async function exportReportToPdf(report: TaskReport): Promise<string> {
   doc.text(execLines, margin + 5, y + 10.5);
   y += execBoxH + 7;
 
-  // Helper de titre de section
   const drawSectionHeader = (title: string) => {
     ensureSpace(14);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
     doc.setTextColor(24, 23, 21);
     doc.text(title.toUpperCase(), margin, y);
-    doc.setDrawColor(200, 75, 49);
+    doc.setDrawColor(ar, ag, ab);
     doc.setLineWidth(0.5);
-    doc.line(margin, y + 1.8, margin + 22, y + 1.8);
+    doc.line(margin, y + 1.8, margin + 24, y + 1.8);
     doc.setDrawColor(227, 223, 215);
     doc.setLineWidth(0.2);
-    doc.line(margin + 22, y + 1.8, margin + contentW, y + 1.8);
+    doc.line(margin + 24, y + 1.8, margin + contentW, y + 1.8);
     y += 7;
   };
 
@@ -353,7 +445,7 @@ export async function exportReportToPdf(report: TaskReport): Promise<string> {
     y += 4;
   }
 
-  // --- TABLEAU COMPARATIF DIFFICULTÉS ↔ SOLUTIONS ---
+  // --- TABLEAU DIFFICULTÉS ↔ SOLUTIONS ---
   if (report.difficulties?.trim() || report.solutions?.trim()) {
     drawSectionHeader('Difficultés rencontrées & Solutions apportées');
     const halfW = contentW / 2;
@@ -372,7 +464,6 @@ export async function exportReportToPdf(report: TaskReport): Promise<string> {
     const bodyH = maxLines * 4.7 + 6;
     ensureSpace(headerH + bodyH + 4);
 
-    // En-tête du tableau
     doc.setFillColor(246, 244, 239);
     doc.setDrawColor(221, 216, 206);
     doc.rect(margin, y, halfW, headerH, 'FD');
@@ -387,7 +478,6 @@ export async function exportReportToPdf(report: TaskReport): Promise<string> {
 
     y += headerH;
 
-    // Corps
     doc.setFillColor(255, 255, 255);
     doc.rect(margin, y, halfW, bodyH, 'FD');
     doc.rect(margin + halfW, y, halfW, bodyH, 'FD');
@@ -416,12 +506,11 @@ export async function exportReportToPdf(report: TaskReport): Promise<string> {
     y += 6;
   }
 
-  // --- PREUVES VISUELLES (PHOTOS INTÉGRÉES) & PIÈCES JOINTES ---
+  // --- PREUVES VISUELLES & DOCUMENTS JOINTS ---
   const nonImages = report.attachments.filter((a) => !isImageAttachment(a));
   if (images.length > 0 || nonImages.length > 0) {
     drawSectionHeader(`Preuves visuelles & Documents joints (${report.attachments.length})`);
 
-    // Grille 2 colonnes pour les photos
     const gap = 6;
     const thumbBoxW = (contentW - gap) / 2;
     const maxThumbH = 58;
@@ -474,63 +563,84 @@ export async function exportReportToPdf(report: TaskReport): Promise<string> {
     }
   }
 
-  // --- BLOC VISA / SIGNATURE ---
-  ensureSpace(34);
+  // --- BLOC VISAS / RÉCEPTION (3 colonnes : Intervenant · Direction · Réception Client & Cachet) ---
+  ensureSpace(36);
   y += 2;
-  const halfW = contentW / 2;
+  const thirdW = contentW / 3;
   doc.setDrawColor(221, 216, 206);
   doc.setFillColor(250, 249, 246);
-  doc.rect(margin, y, halfW, 26, 'FD');
-  doc.rect(margin + halfW, y, halfW, 26, 'FD');
+  doc.rect(margin, y, thirdW, 28, 'FD');
+  doc.rect(margin + thirdW, y, thirdW, 28, 'FD');
+  doc.rect(margin + thirdW * 2, y, thirdW, 28, 'FD');
 
   doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7);
+  doc.setTextColor(110, 105, 99);
+  doc.text('INTERVENANT', margin + 2.5, y + 5);
+  doc.text('VISA DIRECTION', margin + thirdW + 2.5, y + 5);
+  doc.text('VISA & CACHET CLIENT', margin + thirdW * 2 + 2.5, y + 5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.8);
+  doc.setTextColor(24, 23, 21);
+  doc.text(doc.splitTextToSize(employeeName, thirdW - 5)[0] || '', margin + 2.5, y + 11.5);
+  doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(110, 105, 99);
-  doc.text('RÉDIGÉ PAR (INTERVENANT)', margin + 3, y + 5);
-  doc.text('VISA DIRECTION / VALIDATION', margin + halfW + 3, y + 5);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(24, 23, 21);
-  doc.text(employeeName, margin + 3, y + 12);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(110, 105, 99);
-  doc.text(`Soumis le ${emitDate}`, margin + 3, y + 17.5);
+  doc.text(`Le ${emitDate}`, margin + 2.5, y + 17);
 
   const reviewerName = report.reviewer ? formatPerson(report.reviewer) : 'En attente de visa';
   const reviewDateStr = report.reviewed_at
     ? new Date(report.reviewed_at).toLocaleDateString('fr-FR')
     : '—';
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
+  doc.setFontSize(8.8);
   doc.setTextColor(reviewMeta.pdfColor[0], reviewMeta.pdfColor[1], reviewMeta.pdfColor[2]);
-  doc.text(reviewMeta.label, margin + halfW + 3, y + 11.5);
+  doc.text(reviewMeta.label, margin + thirdW + 2.5, y + 11.5);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
+  doc.setFontSize(7.5);
   doc.setTextColor(90, 86, 80);
-  doc.text(`${reviewerName} · ${reviewDateStr}`, margin + halfW + 3, y + 17);
-  if (report.reviewer_comment) {
-    const cmt = doc.splitTextToSize(`Note : ${report.reviewer_comment}`, halfW - 6)[0] || '';
-    doc.text(cmt, margin + halfW + 3, y + 22);
-  }
+  doc.text(
+    doc.splitTextToSize(`${reviewerName} (${reviewDateStr})`, thirdW - 5)[0] || '',
+    margin + thirdW + 2.5,
+    y + 17
+  );
 
-  // --- PIED DE PAGE PAGINÉ SUR CHAQUE PAGE ---
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(120, 115, 108);
+  doc.text(
+    doc.splitTextToSize(proj?.client_name || 'Signature & cachet :', thirdW - 5)[0] || '',
+    margin + thirdW * 2 + 2.5,
+    y + 11.5
+  );
+
+  // --- PIED DE PAGE LÉGAL MARQUE BLANCHE SUR CHAQUE PAGE ---
+  const legalLine1 = buildLegalIdentityLine(branding);
+  const legalLine2 = [branding?.address, branding?.contactEmail, branding?.footerNote]
+    .filter(Boolean)
+    .join(' · ');
+
   const totalPages = doc.getNumberOfPages();
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p);
     doc.setDrawColor(227, 223, 215);
     doc.setLineWidth(0.25);
-    doc.line(margin, pageH - 13, pageW - margin, pageH - 13);
+    doc.line(margin, pageH - 16, pageW - margin, pageH - 16);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7);
+    doc.setTextColor(95, 90, 84);
+    doc.text(doc.splitTextToSize(legalLine1, contentW - 24)[0] || '', margin, pageH - 11.5);
+    if (legalLine2) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.6);
+      doc.setTextColor(135, 130, 122);
+      doc.text(doc.splitTextToSize(legalLine2, contentW - 24)[0] || '', margin, pageH - 7.5);
+    }
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(135, 130, 122);
-    doc.text(
-      `Quantro · ${refCode} · ${report.task?.project?.name || ''}`,
-      margin,
-      pageH - 8
-    );
-    doc.text(`Page ${p} / ${totalPages}`, pageW - margin, pageH - 8, { align: 'right' });
+    doc.setFontSize(7.2);
+    doc.setTextColor(120, 115, 108);
+    doc.text(`Page ${p} / ${totalPages}`, pageW - margin, pageH - 11.5, { align: 'right' });
   }
 
   const fileName = buildSafeFilename(refCode, report.task?.title || 'rapport', 'pdf');
@@ -539,9 +649,12 @@ export async function exportReportToPdf(report: TaskReport): Promise<string> {
 }
 
 /**
- * Exporte un rapport de fin de tâche en document Word (.docx) mis en page avec tableaux et images intégrées
+ * Exporte un rapport de fin de tâche en Word (.docx) éditable habillé à la marque de la PME
  */
-export async function exportReportToDocx(report: TaskReport): Promise<string> {
+export async function exportReportToDocx(
+  report: TaskReport,
+  branding?: WhiteLabelBranding
+): Promise<string> {
   const {
     Document,
     Packer,
@@ -557,7 +670,13 @@ export async function exportReportToDocx(report: TaskReport): Promise<string> {
     ImageRun,
   } = await import('docx');
 
-  const images = await loadReportImages(report.attachments);
+  const [images, logo] = await Promise.all([
+    loadReportImages(report.attachments),
+    loadBrandLogo(branding?.logoPath),
+  ]);
+
+  const brandName = (branding?.organizationName || 'QUANTRO').toUpperCase();
+  const brandHex = cleanHexNoHash(branding?.brandColor);
   const refCode = report.reference_code || `QTR-${report.id.slice(0, 6).toUpperCase()}`;
   const emitDate = new Date(report.created_at).toLocaleDateString('fr-FR', {
     day: '2-digit',
@@ -568,6 +687,7 @@ export async function exportReportToDocx(report: TaskReport): Promise<string> {
   const deliveryMeta = DELIVERY_META[report.delivery_status] ?? DELIVERY_META.conforme;
   const reviewMeta = REVIEW_META[report.review_status] ?? REVIEW_META.en_attente;
   const variance = computeScheduleVariance(report.task?.deadline, report.created_at);
+  const proj = report.task?.project;
 
   const borderSpec = {
     style: BorderStyle.SINGLE,
@@ -581,12 +701,12 @@ export async function exportReportToDocx(report: TaskReport): Promise<string> {
     right: borderSpec,
   };
 
-  const makeMetaCell = (label: string, value: string, shaded = false) =>
+  const makeMetaCell = (label: string, value: string, shaded = false, widthPct = 50) =>
     new TableCell({
       borders: cellBorders,
       shading: shaded ? { type: ShadingType.CLEAR, fill: 'FAF9F6' } : undefined,
       margins: { top: 100, bottom: 100, left: 140, right: 140 },
-      width: { size: 50, type: WidthType.PERCENTAGE },
+      width: { size: widthPct, type: WidthType.PERCENTAGE },
       children: [
         new Paragraph({
           spacing: { after: 40 },
@@ -617,7 +737,7 @@ export async function exportReportToDocx(report: TaskReport): Promise<string> {
     new Paragraph({
       spacing: { before: 320, after: 140 },
       border: {
-        bottom: { style: BorderStyle.SINGLE, size: 8, color: 'C84B31' },
+        bottom: { style: BorderStyle.SINGLE, size: 8, color: brandHex },
       },
       children: [
         new TextRun({
@@ -634,7 +754,7 @@ export async function exportReportToDocx(report: TaskReport): Promise<string> {
     report.generated_report?.trim() ||
     buildExecutiveSummary({
       taskTitle: report.task?.title,
-      projectName: report.task?.project?.name,
+      projectName: proj?.name,
       employeeName,
       deliveryStatus: report.delivery_status,
       timeSpent: report.time_spent,
@@ -644,8 +764,115 @@ export async function exportReportToDocx(report: TaskReport): Promise<string> {
       checklist: report.checklist,
     });
 
+  const headerParagraphs: any[] = [];
+  if (logo) {
+    const scale = Math.min(1, 130 / logo.width, 48 / logo.height);
+    headerParagraphs.push(
+      new Paragraph({
+        spacing: { after: 80 },
+        children: [
+          new ImageRun({
+            type: 'png',
+            data: logo.bytes,
+            transformation: {
+              width: Math.max(20, Math.round(logo.width * scale)),
+              height: Math.max(16, Math.round(logo.height * scale)),
+            },
+          }),
+        ],
+      })
+    );
+  }
+
+  headerParagraphs.push(
+    new Paragraph({
+      spacing: { after: 60 },
+      children: [
+        new TextRun({
+          text: `${brandName}  ·  `,
+          bold: true,
+          size: 26,
+          color: 'F6F4EF',
+          font: 'Calibri',
+        }),
+        new TextRun({
+          text: refCode,
+          bold: true,
+          size: 22,
+          color: 'E58E7A',
+          font: 'Consolas',
+        }),
+      ],
+    }),
+    new Paragraph({
+      children: [
+        new TextRun({
+          text: `Procès-verbal / Rapport d’intervention (Brouillon éditable) — Émis le ${emitDate} — ${deliveryMeta.shortLabel} · ${reviewMeta.label}`,
+          size: 18,
+          color: 'C8C2B8',
+          font: 'Calibri',
+        }),
+      ],
+    })
+  );
+
+  const metaTableRows: any[] = [];
+  if (proj?.client_name || proj?.po_number || proj?.client_ice) {
+    const clientDisplay = proj?.client_name
+      ? `${proj.client_name}${proj.client_ice ? ` (ICE : ${proj.client_ice})` : ''}`
+      : proj?.client_ice
+      ? `ICE : ${proj.client_ice}`
+      : 'Non renseigné';
+    metaTableRows.push(
+      new TableRow({
+        children: [
+          makeMetaCell('Client / Maître d’ouvrage', clientDisplay, true),
+          makeMetaCell('N° BC / Marché / Contrat', proj?.po_number || 'Non spécifié', true),
+        ],
+      })
+    );
+  }
+
+  metaTableRows.push(
+    new TableRow({
+      children: [
+        makeMetaCell('Projet / Chantier', proj?.name || 'Non spécifié'),
+        makeMetaCell(
+          'Intervenant',
+          report.employee?.specialty ? `${employeeName} (${report.employee.specialty})` : employeeName
+        ),
+      ],
+    }),
+    new TableRow({
+      children: [
+        makeMetaCell(
+          'Localisation / Site',
+          report.location || proj?.location || 'Non spécifiée',
+          true
+        ),
+        makeMetaCell('Temps consacré', formatTimeSpent(report.time_spent), true),
+      ],
+    }),
+    new TableRow({
+      children: [
+        makeMetaCell(
+          'Échéance / Écart',
+          report.task?.deadline
+            ? `${new Date(report.task.deadline).toLocaleDateString('fr-FR')}${variance ? ` (${variance.label})` : ''}`
+            : 'Sans échéance'
+        ),
+        makeMetaCell('Auto-évaluation', formatQualityLabel(report.quality_rating)),
+      ],
+    }),
+    new TableRow({
+      children: [
+        makeMetaCell('État de livraison', deliveryMeta.label, true),
+        makeMetaCell('Statut validation', reviewMeta.label, true),
+      ],
+    })
+  );
+
   const children: any[] = [
-    // En-tête sombre
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
       rows: [
@@ -658,46 +885,15 @@ export async function exportReportToDocx(report: TaskReport): Promise<string> {
                 top: { style: BorderStyle.NONE, size: 0, color: '161513' },
                 left: { style: BorderStyle.NONE, size: 0, color: '161513' },
                 right: { style: BorderStyle.NONE, size: 0, color: '161513' },
-                bottom: { style: BorderStyle.SINGLE, size: 18, color: 'C84B31' },
+                bottom: { style: BorderStyle.SINGLE, size: 18, color: brandHex },
               },
-              children: [
-                new Paragraph({
-                  spacing: { after: 60 },
-                  children: [
-                    new TextRun({
-                      text: 'QUANTRO  ·  ',
-                      bold: true,
-                      size: 28,
-                      color: 'F6F4EF',
-                      font: 'Calibri',
-                    }),
-                    new TextRun({
-                      text: refCode,
-                      bold: true,
-                      size: 22,
-                      color: 'E58E7A',
-                      font: 'Consolas',
-                    }),
-                  ],
-                }),
-                new Paragraph({
-                  children: [
-                    new TextRun({
-                      text: `Rapport de fin de tâche — Émis le ${emitDate} — ${deliveryMeta.shortLabel} · ${reviewMeta.label}`,
-                      size: 18,
-                      color: 'C8C2B8',
-                      font: 'Calibri',
-                    }),
-                  ],
-                }),
-              ],
+              children: headerParagraphs,
             }),
           ],
         }),
       ],
     }),
 
-    // Titre de tâche
     new Paragraph({
       spacing: { before: 280, after: 200 },
       children: [
@@ -711,53 +907,11 @@ export async function exportReportToDocx(report: TaskReport): Promise<string> {
       ],
     }),
 
-    // Tableau métadonnées
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
-      rows: [
-        new TableRow({
-          children: [
-            makeMetaCell('Projet', report.task?.project?.name || 'Non spécifié', true),
-            makeMetaCell(
-              'Intervenant',
-              report.employee?.specialty
-                ? `${employeeName} (${report.employee.specialty})`
-                : employeeName,
-              true
-            ),
-          ],
-        }),
-        new TableRow({
-          children: [
-            makeMetaCell(
-              'Localisation / Site',
-              report.location || report.task?.project?.location || 'Non spécifiée'
-            ),
-            makeMetaCell('Temps consacré', formatTimeSpent(report.time_spent)),
-          ],
-        }),
-        new TableRow({
-          children: [
-            makeMetaCell(
-              'Échéance / Écart',
-              report.task?.deadline
-                ? `${new Date(report.task.deadline).toLocaleDateString('fr-FR')}${variance ? ` (${variance.label})` : ''}`
-                : 'Sans échéance',
-              true
-            ),
-            makeMetaCell('Auto-évaluation', formatQualityLabel(report.quality_rating), true),
-          ],
-        }),
-        new TableRow({
-          children: [
-            makeMetaCell('État de livraison', deliveryMeta.label),
-            makeMetaCell('Statut validation', reviewMeta.label),
-          ],
-        }),
-      ],
+      rows: metaTableRows,
     }),
 
-    // Synthèse exécutive
     new Paragraph({ spacing: { before: 220, after: 0 } }),
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
@@ -765,13 +919,13 @@ export async function exportReportToDocx(report: TaskReport): Promise<string> {
         new TableRow({
           children: [
             new TableCell({
-              shading: { type: ShadingType.CLEAR, fill: 'FBF1EE' },
+              shading: { type: ShadingType.CLEAR, fill: 'FAF8F4' },
               margins: { top: 140, bottom: 140, left: 180, right: 180 },
               borders: {
-                top: { style: BorderStyle.NONE, size: 0, color: 'FBF1EE' },
-                right: { style: BorderStyle.NONE, size: 0, color: 'FBF1EE' },
-                bottom: { style: BorderStyle.NONE, size: 0, color: 'FBF1EE' },
-                left: { style: BorderStyle.SINGLE, size: 18, color: 'C84B31' },
+                top: { style: BorderStyle.NONE, size: 0, color: 'FAF8F4' },
+                right: { style: BorderStyle.NONE, size: 0, color: 'FAF8F4' },
+                bottom: { style: BorderStyle.NONE, size: 0, color: 'FAF8F4' },
+                left: { style: BorderStyle.SINGLE, size: 18, color: brandHex },
               },
               children: [
                 new Paragraph({
@@ -781,7 +935,7 @@ export async function exportReportToDocx(report: TaskReport): Promise<string> {
                       text: 'SYNTHÈSE EXÉCUTIVE',
                       bold: true,
                       size: 17,
-                      color: 'B43622',
+                      color: brandHex,
                       font: 'Calibri',
                     }),
                   ],
@@ -803,7 +957,6 @@ export async function exportReportToDocx(report: TaskReport): Promise<string> {
       ],
     }),
 
-    // Résumé des travaux
     makeSectionTitle('1. Résumé détaillé des travaux'),
     new Paragraph({
       spacing: { after: 180 },
@@ -818,7 +971,6 @@ export async function exportReportToDocx(report: TaskReport): Promise<string> {
     }),
   ];
 
-  // Checklist
   if (report.checklist.length > 0) {
     children.push(makeSectionTitle('2. Points de contrôle qualité'));
     for (const item of report.checklist) {
@@ -844,7 +996,6 @@ export async function exportReportToDocx(report: TaskReport): Promise<string> {
     }
   }
 
-  // Difficultés vs Solutions
   if (report.difficulties?.trim() || report.solutions?.trim()) {
     children.push(makeSectionTitle('Difficultés rencontrées & Solutions apportées'));
     children.push(
@@ -934,7 +1085,6 @@ export async function exportReportToDocx(report: TaskReport): Promise<string> {
     );
   }
 
-  // Recommandations
   if (report.recommendations?.trim()) {
     children.push(makeSectionTitle('Recommandations & Actions de suivi'));
     children.push(
@@ -952,7 +1102,6 @@ export async function exportReportToDocx(report: TaskReport): Promise<string> {
     );
   }
 
-  // Photos intégrées + pièces jointes
   const nonImages = report.attachments.filter((a) => !isImageAttachment(a));
   if (images.length > 0 || nonImages.length > 0) {
     children.push(makeSectionTitle(`Preuves visuelles & Documents joints (${report.attachments.length})`));
@@ -1008,7 +1157,7 @@ export async function exportReportToDocx(report: TaskReport): Promise<string> {
     }
   }
 
-  // Bloc Visa / Signature
+  // Bloc Visas
   children.push(new Paragraph({ spacing: { before: 280, after: 0 } }));
   const reviewerName = report.reviewer ? formatPerson(report.reviewer) : 'En attente de visa';
   const reviewDateStr = report.reviewed_at
@@ -1020,17 +1169,57 @@ export async function exportReportToDocx(report: TaskReport): Promise<string> {
       rows: [
         new TableRow({
           children: [
-            makeMetaCell('Rédigé par (Intervenant)', `${employeeName} · Soumis le ${emitDate}`, true),
+            makeMetaCell('Intervenant', `${employeeName} · Le ${emitDate}`, true, 33),
             makeMetaCell(
-              'Visa Direction / Validation',
-              `${reviewMeta.label} — ${reviewerName} (${reviewDateStr})${report.reviewer_comment ? ` · ${report.reviewer_comment}` : ''}`,
-              true
+              'Visa Direction',
+              `${reviewMeta.label} — ${reviewerName} (${reviewDateStr})`,
+              true,
+              34
+            ),
+            makeMetaCell(
+              'Visa & Cachet Client',
+              proj?.client_name || 'Signature & cachet :',
+              true,
+              33
             ),
           ],
         }),
       ],
     })
   );
+
+  // Pied de page légal
+  children.push(
+    new Paragraph({
+      spacing: { before: 260 },
+      border: {
+        top: { style: BorderStyle.SINGLE, size: 4, color: 'DDD8CE' },
+      },
+      children: [
+        new TextRun({
+          text: buildLegalIdentityLine(branding),
+          bold: true,
+          size: 16,
+          color: '6E6963',
+          font: 'Calibri',
+        }),
+      ],
+    })
+  );
+  if (branding?.address || branding?.footerNote) {
+    children.push(
+      new Paragraph({
+        children: [
+          new TextRun({
+            text: [branding?.address, branding?.footerNote].filter(Boolean).join(' — '),
+            size: 15,
+            color: '8E8982',
+            font: 'Calibri',
+          }),
+        ],
+      })
+    );
+  }
 
   const wordDoc = new Document({
     sections: [
@@ -1057,19 +1246,24 @@ export async function exportReportToDocx(report: TaskReport): Promise<string> {
 }
 
 /**
- * Exporte un dossier consolidé PDF regroupant tous les rapports d'un même projet
+ * Exporte un dossier consolidé PDF regroupant tous les rapports d'un même projet (Marque Blanche + BC/ICE)
  */
 export async function exportConsolidatedProjectPdf(
   projectName: string,
-  reports: TaskReport[]
+  reports: TaskReport[],
+  branding?: WhiteLabelBranding
 ): Promise<string> {
   const { jsPDF } = await import('jspdf');
+  const logo = await loadBrandLogo(branding?.logoPath);
+  const brandName = (branding?.organizationName || 'QUANTRO').toUpperCase();
+  const [ar, ag, ab] = hexToRgb(branding?.brandColor);
+
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const margin = 16;
   const contentW = pageW - margin * 2;
-  const bottomLimit = pageH - 20;
+  const bottomLimit = pageH - 24;
 
   let y = 0;
   const ensureSpace = (neededMm: number) => {
@@ -1079,32 +1273,49 @@ export async function exportConsolidatedProjectPdf(
     }
   };
 
-  // En-tête
   doc.setFillColor(22, 21, 19);
   doc.rect(0, 0, pageW, 34, 'F');
-  doc.setFillColor(200, 75, 49);
-  doc.rect(0, 34, pageW, 1.4, 'F');
+  doc.setFillColor(ar, ag, ab);
+  doc.rect(0, 34, pageW, 1.5, 'F');
+
+  let titleStartX = margin;
+  if (logo) {
+    const boxW = 22;
+    const boxH = 14;
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(margin, 9.5, boxW, boxH, 1.5, 1.5, 'F');
+    const scale = Math.min((boxW - 3) / logo.width, (boxH - 2.5) / logo.height);
+    const dw = logo.width * scale;
+    const dh = logo.height * scale;
+    doc.addImage(logo.dataUrl, 'PNG', margin + (boxW - dw) / 2, 9.5 + (boxH - dh) / 2, dw, dh);
+    titleStartX = margin + boxW + 4;
+  }
 
   doc.setTextColor(246, 244, 239);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15);
-  doc.text('QUANTRO · DOSSIER CONSOLIDÉ DE PROJET', margin, 15.5);
+  doc.setFontSize(13.5);
+  doc.text(`${brandName} · DOSSIER PROJET CONSOLIDÉ`, titleStartX, 15.5);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
+  doc.setFontSize(9.5);
   doc.setTextColor(215, 210, 202);
-  doc.text(projectName, margin, 23.5);
-  doc.setFontSize(8.5);
+  const firstProj = reports[0]?.task?.project;
+  const subProjectLine = [
+    projectName,
+    firstProj?.client_name ? `Client : ${firstProj.client_name}` : null,
+    firstProj?.po_number ? `BC : ${firstProj.po_number}` : null,
+  ]
+    .filter(Boolean)
+    .join('  ·  ');
+  doc.text(doc.splitTextToSize(subProjectLine, contentW - 32)[0] || projectName, titleStartX, 23);
+
+  doc.setFontSize(8.2);
   doc.setTextColor(175, 170, 162);
-  doc.text(
-    `Généré le ${new Date().toLocaleDateString('fr-FR')}`,
-    pageW - margin,
-    15.5,
-    { align: 'right' }
-  );
+  doc.text(`Édité le ${new Date().toLocaleDateString('fr-FR')}`, pageW - margin, 15.5, {
+    align: 'right',
+  });
 
   y = 44;
 
-  // Bandeau KPI consolidés
   const totalHours = reports.reduce((acc, r) => acc + (Number(r.time_spent) || 0), 0);
   const validatedCount = reports.filter((r) => r.review_status === 'valide').length;
   const conformeCount = reports.filter((r) => r.delivery_status === 'conforme').length;
@@ -1134,14 +1345,13 @@ export async function exportConsolidatedProjectPdf(
 
   y += 26;
 
-  // Tableau récapitulatif
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(24, 23, 21);
   doc.text('TABLEAU RÉCAPITULATIF DES INTERVENTIONS', margin, y);
   y += 5;
 
-  const cols = [26, 62, 36, 18, 36]; // total = 178mm
+  const cols = [26, 62, 36, 18, 36];
   const headers = ['Réf.', 'Tâche', 'Intervenant', 'Temps', 'Statut'];
 
   doc.setFillColor(24, 23, 21);
@@ -1158,7 +1368,11 @@ export async function exportConsolidatedProjectPdf(
 
   reports.forEach((r, idx) => {
     ensureSpace(8.5);
-    doc.setFillColor(idx % 2 === 0 ? 255 : 250, idx % 2 === 0 ? 255 : 249, idx % 2 === 0 ? 255 : 246);
+    doc.setFillColor(
+      idx % 2 === 0 ? 255 : 250,
+      idx % 2 === 0 ? 255 : 249,
+      idx % 2 === 0 ? 255 : 246
+    );
     doc.setDrawColor(231, 227, 219);
     doc.rect(margin, y, contentW, 8, 'FD');
 
@@ -1183,7 +1397,6 @@ export async function exportConsolidatedProjectPdf(
 
   y += 10;
 
-  // Fiches détaillées par rapport
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(24, 23, 21);
@@ -1196,13 +1409,16 @@ export async function exportConsolidatedProjectPdf(
     const recLines = r.recommendations
       ? doc.splitTextToSize(`Recommandations : ${r.recommendations}`, contentW - 8)
       : [];
-    const blockH = 16 + summaryLines.length * 4.5 + (recLines.length > 0 ? recLines.length * 4.5 + 3 : 0);
+    const blockH =
+      16 +
+      summaryLines.length * 4.5 +
+      (recLines.length > 0 ? recLines.length * 4.5 + 3 : 0);
     ensureSpace(blockH + 4);
 
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(221, 216, 206);
     doc.rect(margin, y, contentW, blockH, 'FD');
-    doc.setFillColor(200, 75, 49);
+    doc.setFillColor(ar, ag, ab);
     doc.rect(margin, y, 1.4, blockH, 'F');
 
     doc.setFont('helvetica', 'bold');
@@ -1233,17 +1449,30 @@ export async function exportConsolidatedProjectPdf(
     y += blockH + 4;
   }
 
-  // Pied de page paginé
+  const legalLine1 = buildLegalIdentityLine(branding);
+  const legalLine2 = [branding?.address, branding?.contactEmail, branding?.footerNote]
+    .filter(Boolean)
+    .join(' · ');
+
   const totalPages = doc.getNumberOfPages();
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p);
     doc.setDrawColor(227, 223, 215);
-    doc.line(margin, pageH - 13, pageW - margin, pageH - 13);
+    doc.line(margin, pageH - 16, pageW - margin, pageH - 16);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7);
+    doc.setTextColor(95, 90, 84);
+    doc.text(doc.splitTextToSize(legalLine1, contentW - 24)[0] || '', margin, pageH - 11.5);
+    if (legalLine2) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.6);
+      doc.setTextColor(135, 130, 122);
+      doc.text(doc.splitTextToSize(legalLine2, contentW - 24)[0] || '', margin, pageH - 7.5);
+    }
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(135, 130, 122);
-    doc.text(`Quantro · Dossier consolidé · ${projectName}`, margin, pageH - 8);
-    doc.text(`Page ${p} / ${totalPages}`, pageW - margin, pageH - 8, { align: 'right' });
+    doc.setFontSize(7.2);
+    doc.setTextColor(120, 115, 108);
+    doc.text(`Page ${p} / ${totalPages}`, pageW - margin, pageH - 11.5, { align: 'right' });
   }
 
   const fileName = buildSafeFilename('dossier_projet', projectName, 'pdf');

@@ -1,4 +1,4 @@
-export type Json =
+﻿export type Json =
   | string
   | number
   | boolean
@@ -22,6 +22,7 @@ export type Database = {
           first_name: string | null
           id: string
           last_name: string | null
+          organization_id: string | null
           role: string
           specialty: string | null
           username: string
@@ -34,6 +35,7 @@ export type Database = {
           first_name?: string | null
           id: string
           last_name?: string | null
+          organization_id?: string | null
           role: string
           specialty?: string | null
           username: string
@@ -45,6 +47,7 @@ export type Database = {
           first_name?: string | null
           id?: string
           last_name?: string | null
+          organization_id?: string | null
           role?: string
           specialty?: string | null
           username?: string
@@ -57,6 +60,13 @@ export type Database = {
             referencedRelation: "app_users"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "app_users_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
         ]
       }
       extension_requests: {
@@ -65,6 +75,7 @@ export type Database = {
           created_at: string
           employee_id: string | null
           id: string
+          organization_id?: string
           reason: string
           requested_extension: string | null
           status: string
@@ -77,6 +88,7 @@ export type Database = {
           created_at?: string
           employee_id?: string | null
           id?: string
+          organization_id?: string
           reason: string
           requested_extension?: string | null
           status?: string
@@ -88,6 +100,7 @@ export type Database = {
           created_at?: string
           employee_id?: string | null
           id?: string
+          organization_id?: string
           reason?: string
           requested_extension?: string | null
           status?: string
@@ -103,6 +116,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "extension_requests_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "extension_requests_task_id_fkey"
             columns: ["task_id"]
             isOneToOne: false
@@ -111,11 +131,79 @@ export type Database = {
           },
         ]
       }
+      organizations: {
+        Row: {
+          address: string | null
+          brand_color: string
+          contact_email: string | null
+          created_at: string
+          footer_note: string | null
+          ice: string | null
+          id: string
+          is_active: boolean
+          legal_name: string | null
+          logo_path: string | null
+          max_users: number
+          name: string
+          patente: string | null
+          phone: string | null
+          plan: string
+          rc: string | null
+          slug: string | null
+          tax_id: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          address?: string | null
+          brand_color?: string
+          contact_email?: string | null
+          created_at?: string
+          footer_note?: string | null
+          ice?: string | null
+          id?: string
+          is_active?: boolean
+          legal_name?: string | null
+          logo_path?: string | null
+          max_users?: number
+          name: string
+          patente?: string | null
+          phone?: string | null
+          plan?: string
+          rc?: string | null
+          slug?: string | null
+          tax_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          address?: string | null
+          brand_color?: string
+          contact_email?: string | null
+          created_at?: string
+          footer_note?: string | null
+          ice?: string | null
+          id?: string
+          is_active?: boolean
+          legal_name?: string | null
+          logo_path?: string | null
+          max_users?: number
+          name?: string
+          patente?: string | null
+          phone?: string | null
+          plan?: string
+          rc?: string | null
+          slug?: string | null
+          tax_id?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       project_assignments: {
         Row: {
           assigned_at: string
           employee_id: string
           id: string
+          organization_id?: string
           project_id: string
         }
         ComputedFields: never
@@ -123,12 +211,14 @@ export type Database = {
           assigned_at?: string
           employee_id: string
           id?: string
+          organization_id?: string
           project_id: string
         }
         Update: {
           assigned_at?: string
           employee_id?: string
           id?: string
+          organization_id?: string
           project_id?: string
         }
         Relationships: [
@@ -137,6 +227,13 @@ export type Database = {
             columns: ["employee_id"]
             isOneToOne: false
             referencedRelation: "app_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "project_assignments_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
             referencedColumns: ["id"]
           },
           {
@@ -157,6 +254,7 @@ export type Database = {
           deadline: string | null
           description: string | null
           id: string
+          organization_id: string
           priority: string
           project_id: string
           status: string
@@ -172,6 +270,7 @@ export type Database = {
           deadline?: string | null
           description?: string | null
           id?: string
+          organization_id?: string
           priority?: string
           project_id: string
           status?: string
@@ -186,6 +285,7 @@ export type Database = {
           deadline?: string | null
           description?: string | null
           id?: string
+          organization_id?: string
           priority?: string
           project_id?: string
           status?: string
@@ -208,6 +308,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "project_tasks_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "project_tasks_project_id_fkey"
             columns: ["project_id"]
             isOneToOne: false
@@ -218,6 +325,8 @@ export type Database = {
       }
       projects: {
         Row: {
+          client_ice: string | null
+          client_name: string | null
           created_at: string
           created_by: string | null
           deadline: string
@@ -225,10 +334,14 @@ export type Database = {
           id: string
           location: string | null
           name: string
+          organization_id: string
+          po_number: string | null
           priority: string
         }
         ComputedFields: never
         Insert: {
+          client_ice?: string | null
+          client_name?: string | null
           created_at?: string
           created_by?: string | null
           deadline: string
@@ -236,9 +349,13 @@ export type Database = {
           id?: string
           location?: string | null
           name: string
+          organization_id?: string
+          po_number?: string | null
           priority?: string
         }
         Update: {
+          client_ice?: string | null
+          client_name?: string | null
           created_at?: string
           created_by?: string | null
           deadline?: string
@@ -246,6 +363,8 @@ export type Database = {
           id?: string
           location?: string | null
           name?: string
+          organization_id?: string
+          po_number?: string | null
           priority?: string
         }
         Relationships: [
@@ -254,6 +373,13 @@ export type Database = {
             columns: ["created_by"]
             isOneToOne: false
             referencedRelation: "app_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "projects_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
             referencedColumns: ["id"]
           },
         ]
@@ -269,6 +395,7 @@ export type Database = {
           generated_report: string | null
           id: string
           location: string | null
+          organization_id: string
           quality_rating: string | null
           recommendations: string | null
           reference_code: string | null
@@ -293,6 +420,7 @@ export type Database = {
           generated_report?: string | null
           id?: string
           location?: string | null
+          organization_id?: string
           quality_rating?: string | null
           recommendations?: string | null
           reference_code?: string | null
@@ -316,6 +444,7 @@ export type Database = {
           generated_report?: string | null
           id?: string
           location?: string | null
+          organization_id?: string
           quality_rating?: string | null
           recommendations?: string | null
           reference_code?: string | null
@@ -335,6 +464,13 @@ export type Database = {
             columns: ["employee_id"]
             isOneToOne: false
             referencedRelation: "app_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "task_reports_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
             referencedColumns: ["id"]
           },
           {
@@ -491,3 +627,4 @@ export const Constants = {
     Enums: {},
   },
 } as const
+

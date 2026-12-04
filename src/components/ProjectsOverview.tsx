@@ -151,6 +151,8 @@ const ProjectsOverview = () => {
         project.name.toLowerCase().includes(q) ||
         project.description.toLowerCase().includes(q) ||
         (project.location?.toLowerCase().includes(q) ?? false) ||
+        (project.client_name?.toLowerCase().includes(q) ?? false) ||
+        (project.po_number?.toLowerCase().includes(q) ?? false) ||
         ownerName.toLowerCase().includes(q)
       );
     });
@@ -376,6 +378,18 @@ const ProjectsOverview = () => {
                     <CardTitle className="line-clamp-1 font-display text-lg font-semibold text-[#181715] transition-colors group-hover:text-[#C84B31]">
                       {project.name}
                     </CardTitle>
+                    {(project.client_name || project.po_number) && (
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[#44403B]">
+                        {project.client_name && (
+                          <span className="font-medium text-[#181715]">{project.client_name}</span>
+                        )}
+                        {project.po_number && (
+                          <span className="rounded-[3px] border border-[#DDD8CE] bg-[#FAF9F6] px-1.5 py-0.5 font-mono text-[10px] text-[#6E6963]">
+                            {project.po_number}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <CardDescription className="mt-1.5 line-clamp-2 text-sm text-[#6E6963]">
                       {project.description}
                     </CardDescription>
