@@ -11,6 +11,7 @@ import {
   REVIEW_META,
   type ReportAttachment,
 } from '@/lib/reportFormatters';
+import { computeReportSha256, isReportSealed } from '@/lib/probativeUtils';
 
 interface LoadedImage {
   attachment: ReportAttachment;
@@ -109,6 +110,20 @@ async function loadBrandLogo(logoPath?: string | null): Promise<LoadedLogo | nul
   }
 }
 
+async function loadClientSignature(signaturePath?: string | null): Promise<LoadedLogo | null> {
+  if (!signaturePath) return null;
+  try {
+    const { data: blob, error } = await supabase.storage
+      .from('task-reports')
+      .download(signaturePath);
+    if (error || !blob) return null;
+    return await blobToNormalizedPng(blob, 500);
+  } catch (err) {
+    console.warn('Impossible de charger la signature client:', err);
+    return null;
+  }
+}
+
 async function loadReportImages(attachments: ReportAttachment[]): Promise<LoadedImage[]> {
   const imageAttachments = attachments.filter(isImageAttachment);
   const loaded: LoadedImage[] = [];
@@ -160,10 +175,13 @@ export async function exportReportToPdf(
   branding?: WhiteLabelBranding
 ): Promise<string> {
   const { jsPDF } = await import('jspdf');
-  const [images, logo] = await Promise.all([
+  const [images, logo, clientSig, computedHash] = await Promise.all([
     loadReportImages(report.attachments),
     loadBrandLogo(branding?.logoPath),
+    loadClientSignature(report.client_signature_path),
+    report.integrity_sha256 ? Promise.resolve(report.integrity_sha256) : computeReportSha256(report),
   ]);
+  const sealed = isReportSealed(report);
 
   const brandName = (branding?.organizationName || 'QUANTRO').toUpperCase();
   const [ar, ag, ab] = hexToRgb(branding?.brandColor);
@@ -260,7 +278,7 @@ export async function exportReportToPdf(
   doc.setFontSize(7.5);
   doc.setTextColor(235, 210, 195);
   doc.text(
-    `${deliveryMeta.shortLabel.toUpperCase()}  ·  ${reviewMeta.label.toUpperCase()}`,
+    `${sealed ? 'PV SCELLÉ  ·  ' : ''}${deliveryMeta.shortLabel.toUpperCase()}  ·  ${reviewMeta.label.toUpperCase()}`,
     pageW - margin,
     27,
     { align: 'right' }
@@ -564,14 +582,15 @@ export async function exportReportToPdf(
   }
 
   // --- BLOC VISAS / RÉCEPTION (3 colonnes : Intervenant · Direction · Réception Client & Cachet) ---
-  ensureSpace(36);
+  const visaBoxH = 34;
+  ensureSpace(visaBoxH + 8);
   y += 2;
   const thirdW = contentW / 3;
   doc.setDrawColor(221, 216, 206);
   doc.setFillColor(250, 249, 246);
-  doc.rect(margin, y, thirdW, 28, 'FD');
-  doc.rect(margin + thirdW, y, thirdW, 28, 'FD');
-  doc.rect(margin + thirdW * 2, y, thirdW, 28, 'FD');
+  doc.rect(margin, y, thirdW, visaBoxH, 'FD');
+  doc.rect(margin + thirdW, y, thirdW, visaBoxH, 'FD');
+  doc.rect(margin + thirdW * 2, y, thirdW, visaBoxH, 'FD');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7);
@@ -583,37 +602,229 @@ export async function exportReportToPdf(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.8);
   doc.setTextColor(24, 23, 21);
-  doc.text(doc.splitTextToSize(employeeName, thirdW - 5)[0] || '', margin + 2.5, y + 11.5);
+  doc.text(doc.splitTextToSize(employeeName, thirdW - 5)[0] || '', margin + 2.5, y + 11);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(110, 105, 99);
-  doc.text(`Le ${emitDate}`, margin + 2.5, y + 17);
+  doc.text(`Le ${emitDate}`, margin + 2.5, y + 16.2);
 
   const reviewerName = report.reviewer ? formatPerson(report.reviewer) : 'En attente de visa';
   const reviewDateStr = report.reviewed_at
     ? new Date(report.reviewed_at).toLocaleDateString('fr-FR')
     : '—';
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.8);
+  doc.setFontSize(8.5);
   doc.setTextColor(reviewMeta.pdfColor[0], reviewMeta.pdfColor[1], reviewMeta.pdfColor[2]);
-  doc.text(reviewMeta.label, margin + thirdW + 2.5, y + 11.5);
+  doc.text(doc.splitTextToSize(reviewMeta.label, thirdW - 5)[0] || '', margin + thirdW + 2.5, y + 11);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(90, 86, 80);
   doc.text(
     doc.splitTextToSize(`${reviewerName} (${reviewDateStr})`, thirdW - 5)[0] || '',
     margin + thirdW + 2.5,
-    y + 17
+    y + 16.2
   );
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(120, 115, 108);
+  const clientColX = margin + thirdW * 2;
+  if (report.client_signer_name) {
+    const signerHeader = report.client_signer_role
+      ? `${report.client_signer_name} · ${report.client_signer_role}`
+      : report.client_signer_name;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(30, 86, 65);
+    doc.text(doc.splitTextToSize(signerHeader, thirdW - 5)[0] || '', clientColX + 2.5, y + 10.5);
+
+    if (report.client_signed_at) {
+      const sigDateStr = new Date(report.client_signed_at).toLocaleString('fr-FR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7);
+      doc.setTextColor(90, 86, 80);
+      doc.text(`Signé le ${sigDateStr}`, clientColX + 2.5, y + 14.8);
+    }
+
+    if (clientSig) {
+      const maxSigW = thirdW - 8;
+      const maxSigH = 14.5;
+      const sigScale = Math.min(maxSigW / clientSig.width, maxSigH / clientSig.height);
+      const sw = clientSig.width * sigScale;
+      const sh = clientSig.height * sigScale;
+      doc.addImage(
+        clientSig.dataUrl,
+        'PNG',
+        clientColX + (thirdW - sw) / 2,
+        y + 16.8 + (maxSigH - sh) / 2,
+        sw,
+        sh
+      );
+    }
+  } else {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(120, 115, 108);
+    doc.text(
+      doc.splitTextToSize(proj?.client_name || 'Signature & cachet :', thirdW - 5)[0] || '',
+      clientColX + 2.5,
+      y + 11
+    );
+    doc.setFontSize(6.8);
+    doc.setTextColor(150, 144, 136);
+    doc.text('Emplacement cachet humide / visa', clientColX + 2.5, y + 29);
+  }
+
+  y += visaBoxH + 7;
+
+  // --- CERTIFICAT D'INTÉGRITÉ & JOURNAL DE PREUVE (LOI 43-20 / ART. 334 C. COM.) ---
+  const certHeaderH = 8.5;
+  const certRowsH = 38;
+  const certHashH = 14;
+  const certFootH = 9.5;
+  const certTotalH = certHeaderH + certRowsH + certHashH + certFootH;
+  ensureSpace(certTotalH + 4);
+
+  // Cadre global du certificat
+  doc.setDrawColor(24, 23, 21);
+  doc.setLineWidth(0.35);
+  doc.setFillColor(252, 251, 249);
+  doc.rect(margin, y, contentW, certTotalH, 'FD');
+
+  // Bandeau supérieur sombre
+  doc.setFillColor(22, 21, 19);
+  doc.rect(margin, y, contentW, certHeaderH, 'F');
+  doc.setFillColor(ar, ag, ab);
+  doc.rect(margin, y + certHeaderH - 0.8, contentW, 0.8, 'F');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.6);
+  doc.setTextColor(246, 244, 239);
   doc.text(
-    doc.splitTextToSize(proj?.client_name || 'Signature & cachet :', thirdW - 5)[0] || '',
-    margin + thirdW * 2 + 2.5,
-    y + 11.5
+    'CERTIFICAT D’INTÉGRITÉ & JOURNAL DE PREUVE (LOI 43-20 / ART. 334 C. COM.)',
+    margin + 3.5,
+    y + 5.5
   );
+
+  doc.setFont('courier', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(sealed ? 168 : 230, sealed ? 228 : 195, sealed ? 192 : 140);
+  doc.text(
+    sealed ? 'STATUT : PV SCELLÉ' : 'STATUT : EN COURS DE VALIDATION',
+    margin + contentW - 3.5,
+    y + 5.5,
+    { align: 'right' }
+  );
+
+  let cy = y + certHeaderH;
+  const halfCertW = contentW / 2;
+  const certRowH = 9.5;
+
+  const formatUtcIso = (iso?: string | null) =>
+    iso ? `${new Date(iso).toISOString().replace('T', ' ').slice(0, 19)} UTC` : '—';
+
+  const gpsAuditStr =
+    report.signed_latitude !== null &&
+    report.signed_latitude !== undefined &&
+    report.signed_longitude !== null &&
+    report.signed_longitude !== undefined
+      ? `GPS ${report.signed_latitude}, ${report.signed_longitude} (±${report.signed_accuracy_m ?? 0}m)`
+      : 'Non activée (opt-in)';
+
+  const certPairs: [string, string, string, string][] = [
+    [
+      'Référence & Identifiant unique',
+      `${refCode} · ID ${report.id.slice(0, 12)}`,
+      'Horodatage émission rapport',
+      formatUtcIso(report.created_at),
+    ],
+    [
+      'Intervenant déclarant',
+      employeeLabel,
+      'Visa Direction',
+      report.reviewed_at
+        ? `${reviewMeta.label} (${formatUtcIso(report.reviewed_at)})`
+        : reviewMeta.label,
+    ],
+    [
+      'Signataire Client & Consentement',
+      report.client_signer_name
+        ? `${report.client_signer_name}${report.client_signer_role ? ` (${report.client_signer_role})` : ''} · Consentement validé`
+        : 'Non signé sur écran (parcours cachet humide disponible)',
+      'Horodatage & Position signature',
+      report.client_signed_at
+        ? `${formatUtcIso(report.client_signed_at)} · ${gpsAuditStr}`
+        : '—',
+    ],
+    [
+      'Archive PV Cachet Humide',
+      report.stamped_pv_path
+        ? `Archivé (${report.stamped_pv_name || 'Scan joint'})`
+        : 'Non rattaché',
+      'Rapprochement BC / Facture',
+      proj?.po_number
+        ? `${proj.po_number}${proj.client_ice ? ` · ICE ${proj.client_ice}` : ''}`
+        : proj?.client_ice
+        ? `ICE ${proj.client_ice}`
+        : 'Réf. interne projet',
+    ],
+  ];
+
+  doc.setDrawColor(227, 223, 215);
+  doc.setLineWidth(0.2);
+
+  certPairs.forEach(([lk, lv, rk, rv], idx) => {
+    if (idx > 0) {
+      doc.line(margin, cy, margin + contentW, cy);
+    }
+    doc.line(margin + halfCertW, cy, margin + halfCertW, cy + certRowH);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.4);
+    doc.setTextColor(110, 105, 99);
+    doc.text(lk.toUpperCase(), margin + 3, cy + 3.5);
+    doc.text(rk.toUpperCase(), margin + halfCertW + 3, cy + 3.5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.4);
+    doc.setTextColor(24, 23, 21);
+    doc.text(doc.splitTextToSize(lv, halfCertW - 6)[0] || '', margin + 3, cy + 7.6);
+    doc.text(doc.splitTextToSize(rv, halfCertW - 6)[0] || '', margin + halfCertW + 3, cy + 7.6);
+
+    cy += certRowH;
+  });
+
+  // Bandeau Empreinte cryptographique SHA-256
+  doc.setFillColor(244, 241, 234);
+  doc.rect(margin + 0.2, cy, contentW - 0.4, certHashH, 'F');
+  doc.line(margin, cy, margin + contentW, cy);
+  doc.line(margin, cy + certHashH, margin + contentW, cy + certHashH);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.5);
+  doc.setTextColor(110, 105, 99);
+  doc.text('EMPREINTE CRYPTOGRAPHIQUE D’INTÉGRITÉ SHA-256 (WEB CRYPTO) :', margin + 3, cy + 4.5);
+
+  doc.setFont('courier', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(24, 23, 21);
+  doc.text(computedHash, margin + 3, cy + 10.2);
+
+  cy += certHashH;
+
+  // Mention légale Loi 43-20 / Art. 334 C. Com. / CNDP Loi 09-08
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.2);
+  doc.setTextColor(110, 105, 99);
+  const legalNotice =
+    'Preuve littérale commerciale (Art. 334 Code de commerce & Loi 43-20). Conformité CNDP (Loi 09-08) : signature graphique statique sans captation biométrique dynamique (ni pression ni vitesse) et géolocalisation ponctuelle sur consentement explicite.';
+  const noticeLines = doc.splitTextToSize(legalNotice, contentW - 6);
+  doc.text(noticeLines, margin + 3, cy + 3.8);
+
+  y += certTotalH + 4;
 
   // --- PIED DE PAGE LÉGAL MARQUE BLANCHE SUR CHAQUE PAGE ---
   const legalLine1 = buildLegalIdentityLine(branding);
@@ -655,6 +866,12 @@ export async function exportReportToDocx(
   report: TaskReport,
   branding?: WhiteLabelBranding
 ): Promise<string> {
+  if (isReportSealed(report)) {
+    throw new Error(
+      'Ce procès-verbal est scellé (signé ou validé) : seul l’export PDF scellé est autorisé afin de garantir l’intégrité probante (Loi 43-20).'
+    );
+  }
+
   const {
     Document,
     Packer,

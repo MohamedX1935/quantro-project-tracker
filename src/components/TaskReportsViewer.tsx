@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -39,13 +39,25 @@ import {
   RotateCcw,
   ArrowUpRight,
   Lock,
+  PenTool,
+  ShieldCheck,
+  Stamp,
+  Share2,
+  Mail,
+  Copy,
+  Upload,
 } from "lucide-react";
-import { useTaskReports, type TaskReport, type CreateReportInput } from "@/hooks/useTaskReports";
+import {
+  useTaskReports,
+  type TaskReport,
+  type CreateReportInput,
+} from "@/hooks/useTaskReports";
 import { useAuth } from "@/contexts/AuthContext";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
 import TaskReportDialog from "@/components/TaskReportDialog";
+import ClientSignatureDialog from "@/components/ClientSignatureDialog";
 import {
   buildExecutiveSummary,
   computeScheduleVariance,
@@ -55,6 +67,12 @@ import {
   isImageAttachment,
   REVIEW_META,
 } from "@/lib/reportFormatters";
+import {
+  buildClientMailtoUrl,
+  buildWhatsAppShareUrl,
+  exportAccountingCsv,
+  isReportSealed,
+} from "@/lib/probativeUtils";
 import { cn } from "@/lib/utils";
 
 const formatPerson = (
@@ -63,6 +81,12 @@ const formatPerson = (
   if (!p) return "Non identifié";
   const full = `${p.first_name || ""} ${p.last_name || ""}`.trim();
   return full || p.username;
+};
+
+const isImagePath = (nameOrPath?: string | null) => {
+  if (!nameOrPath) return false;
+  const lower = nameOrPath.toLowerCase();
+  return [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"].some((ext) => lower.endsWith(ext));
 };
 
 interface TaskReportsViewerProps {
@@ -75,12 +99,15 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
   const { branding } = useOrganization();
   const isAdmin = user?.role === "admin" || user?.role === "root";
   const isRoot = user?.role === "root";
+  const stampedInputRef = useRef<HTMLInputElement | null>(null);
 
   const {
     reports,
     isLoading,
     updateTaskReport,
     reviewTaskReport,
+    recordClientSignature,
+    uploadStampedPv,
     closeTaskFromReport,
   } = useTaskReports();
 
@@ -96,6 +123,11 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
   const canManageReport = (report: TaskReport) =>
     Boolean(isRoot || (user?.id && report.task?.project?.created_by === user.id));
 
+  const canAttachProofOrSign = (report: TaskReport) =>
+    Boolean(
+      canManageReport(report) || (user?.id && report.employee_id === user.id)
+    );
+
   const myProjectReportsCount = useMemo(
     () => reports.filter((r) => r.task?.project?.created_by === user?.id).length,
     [reports, user?.id]
@@ -107,10 +139,17 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
   }, [reports, isAdmin, isRoot, scope, user?.id]);
 
   // Modales
-  const [selectedReport, setSelectedReport] = useState<TaskReport | null>(null);
+  const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
   const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
   const [revisingReport, setRevisingReport] = useState<TaskReport | null>(null);
+  const [signingReport, setSigningReport] = useState<TaskReport | null>(null);
   const [selectedImage, setSelectedImage] = useState<{ url: string; caption: string } | null>(null);
+  const [isUploadingStamp, setIsUploadingStamp] = useState(false);
+
+  const selectedReport = useMemo(
+    () => reports.find((r) => r.id === selectedReportId) ?? null,
+    [reports, selectedReportId]
+  );
 
   // Validation admin
   const [showRevisionInput, setShowRevisionInput] = useState(false);
@@ -158,6 +197,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
         (r.task?.project?.name.toLowerCase().includes(q) ?? false) ||
         (r.task?.project?.client_name?.toLowerCase().includes(q) ?? false) ||
         (r.task?.project?.po_number?.toLowerCase().includes(q) ?? false) ||
+        (r.client_signer_name?.toLowerCase().includes(q) ?? false) ||
         formatPerson(r.employee).toLowerCase().includes(q) ||
         r.summary.toLowerCase().includes(q)
       );
@@ -171,6 +211,10 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
   );
   const validatedCount = useMemo(
     () => filteredReports.filter((r) => r.review_status === "valide").length,
+    [filteredReports]
+  );
+  const clientSignedCount = useMemo(
+    () => filteredReports.filter((r) => Boolean(r.client_signature_path || r.stamped_pv_path)).length,
     [filteredReports]
   );
   const pendingReviewCount = useMemo(
@@ -193,7 +237,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
   };
 
   const handleOpenReport = (report: TaskReport) => {
-    setSelectedReport(report);
+    setSelectedReportId(report.id);
     setShowRevisionInput(false);
     setRevisionComment("");
     setIsReportDialogOpen(true);
@@ -206,8 +250,8 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
       const { exportReportToPdf } = await import("@/lib/reportExporters");
       const fileName = await exportReportToPdf(report, branding);
       toast({
-        title: "Export PDF réussi",
-        description: `Fichier ${fileName} téléchargé.`,
+        title: isReportSealed(report) ? "PV PDF scellé téléchargé" : "Export PDF réussi",
+        description: `Fichier ${fileName} généré avec certificat SHA-256.`,
       });
     } catch (err) {
       console.error("Erreur export PDF:", err);
@@ -222,24 +266,98 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
   };
 
   const handleExportDocx = async (report: TaskReport) => {
+    if (isReportSealed(report)) {
+      toast({
+        title: "Brouillon Word verrouillé",
+        description:
+          "Ce PV est scellé (signé ou validé). Utilisez l'export PDF scellé pour préserver la valeur probante (Loi 43-20).",
+        variant: "destructive",
+      });
+      return;
+    }
+
     const key = `docx_${report.id}`;
     setExportingKey(key);
     try {
       const { exportReportToDocx } = await import("@/lib/reportExporters");
       const fileName = await exportReportToDocx(report, branding);
       toast({
-        title: "Export Word réussi",
+        title: "Brouillon Word téléchargé",
         description: `Fichier ${fileName} téléchargé.`,
       });
-    } catch (err) {
+    } catch (err: any) {
       console.error("Erreur export Word:", err);
       toast({
-        title: "Erreur d'export Word",
-        description: "Impossible de générer le document Word.",
+        title: "Export Word refusé",
+        description: err?.message || "Impossible de générer le document Word.",
         variant: "destructive",
       });
     } finally {
       setExportingKey(null);
+    }
+  };
+
+  const handleExportCsv = () => {
+    if (filteredReports.length === 0) return;
+    try {
+      const fileName = exportAccountingCsv(filteredReports, branding);
+      toast({
+        title: "Journal comptable CSV généré",
+        description: `${fileName} (${filteredReports.length} PV — prêt pour Excel, Sage ou Odoo).`,
+      });
+    } catch (err) {
+      console.error("Erreur export CSV:", err);
+      toast({
+        title: "Erreur",
+        description: "Impossible d'exporter le journal comptable CSV.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleShareWhatsApp = (report: TaskReport) => {
+    const url = buildWhatsAppShareUrl(report, branding);
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
+
+  const handleCopySha = async (sha: string) => {
+    try {
+      await navigator.clipboard.writeText(sha);
+      toast({
+        title: "Empreinte SHA-256 copiée",
+        description: "L'empreinte d'intégrité a été copiée dans le presse-papiers.",
+      });
+    } catch {
+      toast({
+        title: "Copie impossible",
+        description: sha,
+      });
+    }
+  };
+
+  const handleStampedFileSelected = async (
+    report: TaskReport,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setIsUploadingStamp(true);
+    try {
+      await uploadStampedPv(report.id, report.task_id, file);
+      toast({
+        title: "PV cacheté archivé",
+        description: `Le scan « ${file.name} » (cachet humide client) est désormais rattaché au dossier.`,
+      });
+    } catch (err: any) {
+      toast({
+        title: "Erreur d'archivage",
+        description: err?.message || "Impossible de joindre le PV cacheté.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsUploadingStamp(false);
     }
   };
 
@@ -324,27 +442,11 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
     if (ok) {
       onUpdated?.();
       toast({
-        title: closeTaskToo ? "Rapport validé & tâche clôturée" : "Rapport validé",
+        title: closeTaskToo ? "PV validé, scellé & tâche clôturée" : "PV validé & scellé",
         description: closeTaskToo
-          ? `Le rapport ${report.reference_code || ""} porte le visa direction et la tâche est clôturée.`
+          ? `Le rapport ${report.reference_code || ""} porte le visa direction (SHA-256) et la tâche est clôturée.`
           : `Le rapport ${report.reference_code || ""} porte désormais le visa de la direction.`,
       });
-      setSelectedReport((prev) =>
-        prev && prev.id === report.id
-          ? {
-              ...prev,
-              review_status: "valide",
-              reviewed_at: new Date().toISOString(),
-              reviewer_comment: null,
-              task: prev.task
-                ? {
-                    ...prev.task,
-                    closed_by_admin: closeTaskToo ? true : prev.task.closed_by_admin,
-                  }
-                : prev.task,
-            }
-          : prev
-      );
     } else {
       toast({
         title: "Erreur",
@@ -364,14 +466,6 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
         title: "Tâche clôturée",
         description: `La tâche « ${report.task?.title || ""} » a été clôturée.`,
       });
-      setSelectedReport((prev) =>
-        prev && prev.id === report.id && prev.task
-          ? {
-              ...prev,
-              task: { ...prev.task, closed_by_admin: true },
-            }
-          : prev
-      );
     } else {
       toast({
         title: "Erreur",
@@ -401,17 +495,6 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
         title: "Complément demandé",
         description: "Le collaborateur peut désormais réviser et resoumettre son rapport.",
       });
-      setSelectedReport((prev) =>
-        prev && prev.id === report.id
-          ? {
-              ...prev,
-              review_status: "revision_demandee",
-              reviewed_at: new Date().toISOString(),
-              reviewer_comment: revisionComment.trim(),
-              task: prev.task ? { ...prev.task, closed_by_admin: false } : prev.task,
-            }
-          : prev
-      );
       setShowRevisionInput(false);
       setRevisionComment("");
     }
@@ -440,43 +523,63 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
 
   return (
     <div className="space-y-6">
-      {/* Sélecteur de périmètre pour les chefs de projet (Combo A + B) */}
-      {isAdmin && !isRoot && (
+      {/* Barre supérieure : Périmètre (Combo A+B) + Export Comptable CSV (Loi 69-21) */}
+      {isAdmin && (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex rounded-[5px] border border-[#DDD8CE] bg-[#EFECE6] p-1">
-            <button
+          {!isRoot ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="inline-flex rounded-[5px] border border-[#DDD8CE] bg-[#EFECE6] p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScope("mine");
+                    setSelectedProjectId("ALL");
+                  }}
+                  className={`rounded-[4px] px-3 py-1.5 text-xs font-medium transition-colors ${
+                    scope === "mine"
+                      ? "bg-white text-[#181715]"
+                      : "text-[#6E6963] hover:text-[#181715]"
+                  }`}
+                >
+                  Mes projets ({myProjectReportsCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScope("all");
+                    setSelectedProjectId("ALL");
+                  }}
+                  className={`rounded-[4px] px-3 py-1.5 text-xs font-medium transition-colors ${
+                    scope === "all"
+                      ? "bg-white text-[#181715]"
+                      : "text-[#6E6963] hover:text-[#181715]"
+                  }`}
+                >
+                  Tous les projets ({reports.length})
+                </button>
+              </div>
+              {scope === "all" && (
+                <span className="text-xs text-[#6E6963]">
+                  Les rapports d’autres responsables sont en consultation uniquement.
+                </span>
+              )}
+            </div>
+          ) : (
+            <div />
+          )}
+
+          {filteredReports.length > 0 && (
+            <Button
               type="button"
-              onClick={() => {
-                setScope("mine");
-                setSelectedProjectId("ALL");
-              }}
-              className={`rounded-[4px] px-3 py-1.5 text-xs font-medium transition-colors ${
-                scope === "mine"
-                  ? "bg-white text-[#181715]"
-                  : "text-[#6E6963] hover:text-[#181715]"
-              }`}
+              variant="outline"
+              size="sm"
+              onClick={handleExportCsv}
+              className="h-8 rounded-[5px] border-[#181715] bg-white text-xs font-medium text-[#181715] hover:bg-[#181715] hover:text-[#F6F4EF]"
+              title="Exporter le journal des PV avec Date de Service Fait et échéance J+30 Loi 69-21 (Excel, Sage, Odoo)"
             >
-              Mes projets ({myProjectReportsCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setScope("all");
-                setSelectedProjectId("ALL");
-              }}
-              className={`rounded-[4px] px-3 py-1.5 text-xs font-medium transition-colors ${
-                scope === "all"
-                  ? "bg-white text-[#181715]"
-                  : "text-[#6E6963] hover:text-[#181715]"
-              }`}
-            >
-              Tous les projets ({reports.length})
-            </button>
-          </div>
-          {scope === "all" && (
-            <span className="text-xs text-[#6E6963]">
-              Les rapports des projets d’autres responsables sont en consultation uniquement.
-            </span>
+              <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5 text-[#1E5641]" />
+              Export Comptable CSV (Loi 69-21)
+            </Button>
           )}
         </div>
       )}
@@ -506,12 +609,14 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
 
           <div className="p-5">
             <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#6E6963]">
-              Validés
+              Validés & Scellés
             </p>
             <p className="mt-2 font-mono-num text-3xl font-semibold text-[#1E5641]">
               {validatedCount}
             </p>
-            <p className="mt-0.5 text-xs text-[#8E8982]">Visa direction apposé</p>
+            <p className="mt-0.5 text-xs text-[#8E8982]">
+              {clientSignedCount} réceptionné(s) client
+            </p>
           </div>
 
           <div className="p-5">
@@ -534,7 +639,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
             <Input
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Rechercher par réf. (QTR-...), tâche, projet..."
+              placeholder="Rechercher par réf. (QTR-...), client, N° BC, signataire..."
               className="h-9 rounded-[5px] border-[#D6D1C7] pl-9 text-xs"
             />
           </div>
@@ -629,6 +734,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
           const variance = computeScheduleVariance(report.task?.deadline, report.created_at);
           const empName = formatPerson(report.employee);
           const checkedCount = report.checklist.filter((c) => c.checked).length;
+          const sealed = isReportSealed(report);
 
           return (
             <Card
@@ -670,6 +776,24 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                       >
                         {reviewMeta.label}
                       </Badge>
+                      {report.client_signature_path && (
+                        <Badge className="rounded-[4px] border border-[#CBE1D5] bg-[#EAF3EE] text-[10.5px] font-medium text-[#1E5641] hover:bg-[#EAF3EE]">
+                          <PenTool className="mr-1 h-2.5 w-2.5" />
+                          Signé client
+                        </Badge>
+                      )}
+                      {report.stamped_pv_path && (
+                        <Badge className="rounded-[4px] border border-[#DDD8CE] bg-[#FAF9F6] text-[10.5px] font-medium text-[#181715] hover:bg-[#FAF9F6]">
+                          <Stamp className="mr-1 h-2.5 w-2.5 text-[#C84B31]" />
+                          Cachet humide
+                        </Badge>
+                      )}
+                      {sealed && (
+                        <Badge className="rounded-[4px] border border-[#CBE1D5] bg-white font-mono text-[10px] font-medium text-[#1E5641] hover:bg-white">
+                          <ShieldCheck className="mr-1 h-2.5 w-2.5" />
+                          SHA-256
+                        </Badge>
+                      )}
                       {variance && (
                         <Badge
                           className={cn(
@@ -738,13 +862,13 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                   </div>
 
                   {/* Quick Actions */}
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                     {isAdmin && report.task?.project?.id && (
                       <Button
                         variant="outline"
                         size="sm"
                         onClick={() => handleGoToTask(report)}
-                        className="h-8 rounded-[5px] border-[#D6D1C7] bg-white text-xs text-[#181715] hover:border-[#C84B31] hover:text-[#C84B31]"
+                        className="h-8 rounded-[5px] border-[#D6D1C7] bg-white px-2.5 text-xs text-[#181715] hover:border-[#C84B31] hover:text-[#C84B31]"
                         title="Aller directement à cette tâche dans le projet"
                       >
                         Voir la tâche
@@ -752,11 +876,24 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                       </Button>
                     )}
 
+                    {!report.client_signature_path && canAttachProofOrSign(report) && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setSigningReport(report)}
+                        className="h-8 rounded-[5px] border-[#CBE1D5] bg-[#EAF3EE] px-2.5 text-xs font-medium text-[#1E5641] hover:bg-[#D7EBE0]"
+                        title="Recueillir la signature tactile du client sur place"
+                      >
+                        <PenTool className="mr-1.5 h-3.5 w-3.5" />
+                        Signer client
+                      </Button>
+                    )}
+
                     <Button
                       variant="outline"
                       size="sm"
                       onClick={() => handleOpenReport(report)}
-                      className="h-8 rounded-[5px] border-[#D6D1C7] bg-white text-xs text-[#181715] hover:bg-[#EFECE6]"
+                      className="h-8 rounded-[5px] border-[#D6D1C7] bg-white px-2.5 text-xs text-[#181715] hover:bg-[#EFECE6]"
                     >
                       <Eye className="mr-1.5 h-3.5 w-3.5" />
                       Consulter
@@ -765,43 +902,68 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                     <Button
                       variant="outline"
                       size="sm"
+                      onClick={() => handleShareWhatsApp(report)}
+                      className="h-8 rounded-[5px] border-[#D6D1C7] bg-white px-2.5 text-xs text-[#1E5641] hover:border-[#1E5641] hover:bg-[#EAF3EE]"
+                      title="Partager les références du PV sur WhatsApp"
+                    >
+                      <Share2 className="mr-1 h-3.5 w-3.5" />
+                      WhatsApp
+                    </Button>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
                       onClick={() => handleExportPdf(report)}
                       disabled={exportingKey === `pdf_${report.id}`}
-                      className="h-8 rounded-[5px] border-[#181715] bg-[#181715] text-xs text-[#F6F4EF] hover:bg-[#C84B31] hover:border-[#C84B31]"
+                      className="h-8 rounded-[5px] border-[#181715] bg-[#181715] px-2.5 text-xs text-[#F6F4EF] hover:border-[#C84B31] hover:bg-[#C84B31]"
                     >
                       {exportingKey === `pdf_${report.id}` ? (
                         <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
                       ) : (
                         <Download className="mr-1.5 h-3.5 w-3.5" />
                       )}
-                      PDF
+                      {sealed ? "PDF scellé" : "PDF"}
                     </Button>
 
                     <Button
                       variant="outline"
                       size="sm"
                       onClick={() => handleExportDocx(report)}
-                      disabled={exportingKey === `docx_${report.id}`}
-                      className="h-8 rounded-[5px] border-[#D6D1C7] bg-white text-xs text-[#181715] hover:bg-[#EFECE6]"
+                      disabled={sealed || exportingKey === `docx_${report.id}`}
+                      title={
+                        sealed
+                          ? "PV scellé (Loi 43-20) : le brouillon Word éditable est verrouillé, utilisez le PDF scellé"
+                          : "Télécharger en brouillon Word (.docx) éditable avant validation"
+                      }
+                      className={cn(
+                        "h-8 rounded-[5px] px-2.5 text-xs",
+                        sealed
+                          ? "cursor-not-allowed border-[#E3DFD7] bg-[#FAF9F6] text-[#9A948C]"
+                          : "border-[#D6D1C7] bg-white text-[#181715] hover:bg-[#EFECE6]"
+                      )}
                     >
                       {exportingKey === `docx_${report.id}` ? (
                         <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                      ) : sealed ? (
+                        <Lock className="mr-1 h-3 w-3" />
                       ) : (
                         <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
                       )}
                       Word
                     </Button>
 
-                    {!isAdmin && report.review_status === "revision_demandee" && (
-                      <Button
-                        size="sm"
-                        onClick={() => setRevisingReport(report)}
-                        className="h-8 rounded-[5px] bg-[#C84B31] text-xs text-[#F6F4EF] hover:bg-[#A93A23]"
-                      >
-                        <Pencil className="mr-1.5 h-3.5 w-3.5" />
-                        Compléter
-                      </Button>
-                    )}
+                    {!isAdmin &&
+                      report.review_status === "revision_demandee" &&
+                      !report.client_signature_path && (
+                        <Button
+                          size="sm"
+                          onClick={() => setRevisingReport(report)}
+                          className="h-8 rounded-[5px] bg-[#C84B31] text-xs text-[#F6F4EF] hover:bg-[#A93A23]"
+                        >
+                          <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                          Compléter
+                        </Button>
+                      )}
                   </div>
                 </div>
               </CardHeader>
@@ -861,7 +1023,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
         )}
       </div>
 
-      {/* Modale d'aperçu professionnel + Validation direction */}
+      {/* Modale d'aperçu professionnel + Preuve contradictoire + Validation direction */}
       <Dialog open={isReportDialogOpen} onOpenChange={setIsReportDialogOpen}>
         <DialogContent className="max-h-[92vh] overflow-y-auto rounded-[6px] border-[#DDD8CE] bg-white p-0 sm:max-w-4xl">
           {selectedReport && (() => {
@@ -874,6 +1036,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
               selectedReport.created_at
             );
             const empName = formatPerson(selectedReport.employee);
+            const sealed = isReportSealed(selectedReport);
             const execSummary =
               selectedReport.generated_report?.trim() ||
               buildExecutiveSummary({
@@ -909,6 +1072,12 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                         <Badge className={cn("rounded-[4px] border text-[11px]", reviewMeta.badgeClass)}>
                           {reviewMeta.label}
                         </Badge>
+                        {sealed && (
+                          <Badge className="rounded-[4px] border border-[#CBE1D5] bg-[#EAF3EE] font-mono text-[10.5px] text-[#1E5641]">
+                            <ShieldCheck className="mr-1 h-3 w-3" />
+                            PV SCELLÉ
+                          </Badge>
+                        )}
                         {selectedReport.task?.closed_by_admin && (
                           <Badge className="rounded-[4px] border border-white/20 bg-white/10 text-[11px] text-[#F6F4EF] hover:bg-white/10">
                             <Lock className="mr-1 h-3 w-3" />
@@ -921,10 +1090,14 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                       {selectedReport.task?.title}
                     </DialogTitle>
                     <DialogDescription className="text-xs text-[#A8A29A]">
-                      {selectedReport.task?.project?.name} · Intervenant : {empName}
-                      {selectedReport.employee?.specialty
-                        ? ` (${selectedReport.employee.specialty})`
+                      {selectedReport.task?.project?.name}
+                      {selectedReport.task?.project?.client_name
+                        ? ` · Client : ${selectedReport.task.project.client_name}`
                         : ""}
+                      {selectedReport.task?.project?.po_number
+                        ? ` · ${selectedReport.task.project.po_number}`
+                        : ""}{" "}
+                      · Intervenant : {empName}
                     </DialogDescription>
                   </DialogHeader>
                 </div>
@@ -1115,6 +1288,258 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                     </div>
                   )}
 
+                  {/* ===== DOSSIER DE PREUVE CONTRADICTOIRE, CACHET HUMIDE & DIFFUSION (SPRINT 2) ===== */}
+                  <div className="space-y-4 rounded-[6px] border border-[#181715]/20 bg-[#FAF9F6] p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E3DFD7] pb-3">
+                      <div className="flex items-center gap-2">
+                        <ShieldCheck className="h-4 w-4 text-[#1E5641]" />
+                        <h4 className="font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-[#181715]">
+                          Preuve contradictoire, Cachet Humide & Diffusion (Loi 43-20 / Art. 334)
+                        </h4>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleShareWhatsApp(selectedReport)}
+                          className="h-7 rounded-[4px] border-[#CBE1D5] bg-white px-2.5 text-xs font-medium text-[#1E5641] hover:bg-[#EAF3EE]"
+                        >
+                          <Share2 className="mr-1.5 h-3 w-3" />
+                          WhatsApp
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          asChild
+                          className="h-7 rounded-[4px] border-[#D6D1C7] bg-white px-2.5 text-xs text-[#181715] hover:bg-[#EFECE6]"
+                        >
+                          <a href={buildClientMailtoUrl(selectedReport, branding)}>
+                            <Mail className="mr-1.5 h-3 w-3 text-[#C84B31]" />
+                            Email contradictoire
+                          </a>
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      {/* Carte 1 : Signature tactile client */}
+                      <div className="rounded-[5px] border border-[#E3DFD7] bg-white p-3.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#6E6963]">
+                            1. Signature tactile client sur site
+                          </span>
+                          {selectedReport.client_signature_path ? (
+                            <Badge className="rounded-[4px] border border-[#CBE1D5] bg-[#EAF3EE] text-[10px] text-[#1E5641]">
+                              Signé
+                            </Badge>
+                          ) : (
+                            <Badge className="rounded-[4px] border border-[#DDD8CE] bg-[#FAF9F6] text-[10px] text-[#6E6963]">
+                              En attente
+                            </Badge>
+                          )}
+                        </div>
+
+                        {selectedReport.client_signature_path ? (
+                          <div className="mt-2 space-y-1 text-xs">
+                            <p className="font-semibold text-[#181715]">
+                              {selectedReport.client_signer_name}
+                              {selectedReport.client_signer_role
+                                ? ` · ${selectedReport.client_signer_role}`
+                                : ""}
+                            </p>
+                            {selectedReport.client_signed_at && (
+                              <p className="font-mono text-[11px] text-[#6E6963]">
+                                Horodaté le{" "}
+                                {new Date(selectedReport.client_signed_at).toLocaleString("fr-FR")}
+                              </p>
+                            )}
+                            {selectedReport.signed_latitude !== null &&
+                              selectedReport.signed_longitude !== null && (
+                                <p className="font-mono text-[10.5px] text-[#1E5641]">
+                                  GPS : {selectedReport.signed_latitude},{" "}
+                                  {selectedReport.signed_longitude} (±
+                                  {selectedReport.signed_accuracy_m ?? 0} m)
+                                </p>
+                              )}
+                            <div className="pt-1.5">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() =>
+                                  handlePreviewImage(
+                                    selectedReport.client_signature_path!,
+                                    `Signature client — ${selectedReport.client_signer_name || ""}`
+                                  )
+                                }
+                                className="h-7 rounded-[4px] border-[#D6D1C7] text-xs"
+                              >
+                                <Eye className="mr-1 h-3 w-3" />
+                                Voir le tracé de signature
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="mt-2 space-y-2 text-xs text-[#6E6963]">
+                            <p>
+                              Faites signer le client au doigt sur smartphone ou tablette pour sceller immédiatement le PV.
+                            </p>
+                            {canAttachProofOrSign(selectedReport) && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => setSigningReport(selectedReport)}
+                                className="h-8 rounded-[4px] bg-[#1E5641] text-xs text-[#F6F4EF] hover:bg-[#174332]"
+                              >
+                                <PenTool className="mr-1.5 h-3.5 w-3.5" />
+                                Faire signer le client maintenant
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Carte 2 : Parcours Hybride Cachet Humide */}
+                      <div className="rounded-[5px] border border-[#E3DFD7] bg-white p-3.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#6E6963]">
+                            2. PV papier tamponné (Cachet humide)
+                          </span>
+                          {selectedReport.stamped_pv_path ? (
+                            <Badge className="rounded-[4px] border border-[#CBE1D5] bg-[#EAF3EE] text-[10px] text-[#1E5641]">
+                              Archivé
+                            </Badge>
+                          ) : (
+                            <Badge className="rounded-[4px] border border-[#DDD8CE] bg-[#FAF9F6] text-[10px] text-[#6E6963]">
+                              Optionnel
+                            </Badge>
+                          )}
+                        </div>
+
+                        <input
+                          ref={stampedInputRef}
+                          type="file"
+                          accept="image/*,application/pdf"
+                          className="hidden"
+                          onChange={(e) => handleStampedFileSelected(selectedReport, e)}
+                        />
+
+                        {selectedReport.stamped_pv_path ? (
+                          <div className="mt-2 space-y-1.5 text-xs">
+                            <p className="truncate font-medium text-[#181715]">
+                              {selectedReport.stamped_pv_name || "PV_cachete_client"}
+                            </p>
+                            {selectedReport.stamped_pv_uploaded_at && (
+                              <p className="font-mono text-[10.5px] text-[#6E6963]">
+                                Archivé le{" "}
+                                {new Date(
+                                  selectedReport.stamped_pv_uploaded_at
+                                ).toLocaleDateString("fr-FR")}
+                              </p>
+                            )}
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              {isImagePath(
+                                selectedReport.stamped_pv_name || selectedReport.stamped_pv_path
+                              ) && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() =>
+                                    handlePreviewImage(
+                                      selectedReport.stamped_pv_path!,
+                                      selectedReport.stamped_pv_name || "PV cacheté"
+                                    )
+                                  }
+                                  className="h-7 rounded-[4px] border-[#D6D1C7] px-2 text-xs"
+                                >
+                                  <Eye className="mr-1 h-3 w-3" />
+                                  Voir
+                                </Button>
+                              )}
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() =>
+                                  handleDownloadAttachment(
+                                    selectedReport.stamped_pv_path!,
+                                    selectedReport.stamped_pv_name || "PV_cachete.pdf"
+                                  )
+                                }
+                                className="h-7 rounded-[4px] border-[#D6D1C7] px-2 text-xs"
+                              >
+                                <Download className="mr-1 h-3 w-3" />
+                                Télécharger
+                              </Button>
+                              {canAttachProofOrSign(selectedReport) && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={isUploadingStamp}
+                                  onClick={() => stampedInputRef.current?.click()}
+                                  className="h-7 rounded-[4px] border-[#D6D1C7] px-2 text-xs"
+                                >
+                                  Remplacer
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="mt-2 space-y-2 text-xs text-[#6E6963]">
+                            <p>
+                              Si la comptabilité cliente exige le tampon physique (« cachet humide »), rattachez ici la photo ou le scan du PV tamponné.
+                            </p>
+                            {canAttachProofOrSign(selectedReport) && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={isUploadingStamp}
+                                onClick={() => stampedInputRef.current?.click()}
+                                className="h-8 rounded-[4px] border-[#D6D1C7] bg-white text-xs text-[#181715] hover:border-[#C84B31]"
+                              >
+                                {isUploadingStamp ? (
+                                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Upload className="mr-1.5 h-3.5 w-3.5 text-[#C84B31]" />
+                                )}
+                                Joindre le PV cacheté (scan / photo)
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Bandeau SHA-256 */}
+                    {selectedReport.integrity_sha256 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[#DDD8CE] bg-[#F4F1EA] px-3 py-2">
+                        <div className="min-w-0 flex-1">
+                          <span className="block font-mono text-[10px] uppercase tracking-wider text-[#6E6963]">
+                            Empreinte cryptographique SHA-256 :
+                          </span>
+                          <code className="block truncate font-mono text-[11px] font-semibold text-[#181715]">
+                            {selectedReport.integrity_sha256}
+                          </code>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleCopySha(selectedReport.integrity_sha256!)}
+                          className="h-7 shrink-0 rounded-[4px] border-[#D6D1C7] bg-white px-2 text-[11px]"
+                        >
+                          <Copy className="mr-1 h-3 w-3" />
+                          Copier
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+
                   {/* Zone Validation Direction (uniquement pour le responsable du projet ou root) */}
                   {isAdmin && canManageReport(selectedReport) && (
                     <div className="rounded-[6px] border border-[#DDD8CE] bg-[#FAF9F6] p-4">
@@ -1125,8 +1550,8 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                           </p>
                           <p className="text-xs text-[#6E6963]">
                             {selectedReport.review_status === "valide"
-                              ? `Validé${selectedReport.reviewed_at ? ` le ${new Date(selectedReport.reviewed_at).toLocaleDateString("fr-FR")}` : ""} — ${selectedReport.task?.closed_by_admin ? "tâche clôturée et visa apposé sur les exports." : "visa apposé ; vous pouvez aussi clôturer la tâche ici."}`
-                              : "Validez ce rapport (et clôturez la tâche en un clic) ou demandez un complément."}
+                              ? `Validé & scellé${selectedReport.reviewed_at ? ` le ${new Date(selectedReport.reviewed_at).toLocaleDateString("fr-FR")}` : ""} — ${selectedReport.task?.closed_by_admin ? "tâche clôturée et visa apposé sur le PDF scellé." : "visa apposé ; vous pouvez aussi clôturer la tâche ici."}`
+                              : "Validez ce rapport (scellement SHA-256 + clôture en un clic) ou demandez un complément."}
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -1141,7 +1566,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                                     className="h-8 rounded-[5px] bg-[#1E5641] text-xs font-medium text-[#F6F4EF] hover:bg-[#174332]"
                                   >
                                     <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
-                                    Valider & clôturer la tâche
+                                    Valider, sceller & clôturer
                                   </Button>
                                   <Button
                                     variant="outline"
@@ -1150,7 +1575,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                                     onClick={() => handleApproveReport(selectedReport, false)}
                                     className="h-8 rounded-[5px] border-[#CBE1D5] bg-white text-xs text-[#1E5641] hover:bg-[#EAF3EE]"
                                   >
-                                    Valider le rapport seul
+                                    Valider seul
                                   </Button>
                                 </>
                               ) : (
@@ -1161,7 +1586,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                                   className="h-8 rounded-[5px] bg-[#1E5641] text-xs font-medium text-[#F6F4EF] hover:bg-[#174332]"
                                 >
                                   <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
-                                  Valider le rapport
+                                  Valider & sceller le rapport
                                 </Button>
                               )}
                             </>
@@ -1180,16 +1605,18 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                               </Button>
                             )}
 
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={isReviewing}
-                            onClick={() => setShowRevisionInput((v) => !v)}
-                            className="h-8 rounded-[5px] border-[#E8B4A8] bg-white text-xs text-[#8F2816] hover:bg-[#FCECE9]"
-                          >
-                            <MessageSquareWarning className="mr-1.5 h-3.5 w-3.5" />
-                            Demander un complément
-                          </Button>
+                          {!selectedReport.client_signature_path && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={isReviewing}
+                              onClick={() => setShowRevisionInput((v) => !v)}
+                              className="h-8 rounded-[5px] border-[#E8B4A8] bg-white text-xs text-[#8F2816] hover:bg-[#FCECE9]"
+                            >
+                              <MessageSquareWarning className="mr-1.5 h-3.5 w-3.5" />
+                              Demander un complément
+                            </Button>
+                          )}
                         </div>
                       </div>
 
@@ -1245,11 +1672,25 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                         variant="outline"
                         size="sm"
                         onClick={() => handleExportDocx(selectedReport)}
-                        disabled={exportingKey === `docx_${selectedReport.id}`}
-                        className="rounded-[5px] border-[#D6D1C7] text-xs"
+                        disabled={sealed || exportingKey === `docx_${selectedReport.id}`}
+                        title={
+                          sealed
+                            ? "Brouillon Word verrouillé après scellement (Loi 43-20)"
+                            : "Exporter en brouillon Word éditable"
+                        }
+                        className={cn(
+                          "rounded-[5px] text-xs",
+                          sealed
+                            ? "cursor-not-allowed border-[#E3DFD7] bg-[#FAF9F6] text-[#9A948C]"
+                            : "border-[#D6D1C7]"
+                        )}
                       >
-                        <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
-                        Exporter Word (.docx)
+                        {sealed ? (
+                          <Lock className="mr-1.5 h-3.5 w-3.5" />
+                        ) : (
+                          <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
+                        )}
+                        {sealed ? "Word verrouillé (scellé)" : "Brouillon Word (.docx)"}
                       </Button>
                       <Button
                         size="sm"
@@ -1258,7 +1699,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                         className="rounded-[5px] bg-[#181715] text-xs text-[#F6F4EF] hover:bg-[#C84B31]"
                       >
                         <Download className="mr-1.5 h-3.5 w-3.5" />
-                        Exporter PDF entreprise
+                        {sealed ? "Exporter PV PDF scellé" : "Exporter PDF entreprise"}
                       </Button>
                     </div>
                   </div>
@@ -1288,6 +1729,14 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
           )}
         </DialogContent>
       </Dialog>
+
+      {/* Modale de signature tactile client sur site */}
+      <ClientSignatureDialog
+        report={signingReport}
+        open={!!signingReport}
+        onOpenChange={(o) => !o && setSigningReport(null)}
+        onConfirmSignature={recordClientSignature}
+      />
 
       {/* Wizard en mode révision (côté Employé si complément demandé) */}
       <TaskReportDialog

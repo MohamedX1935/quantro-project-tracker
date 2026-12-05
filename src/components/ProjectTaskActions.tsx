@@ -19,11 +19,14 @@ import {
   CheckCircle2,
   MessageSquareWarning,
   Check,
+  PenTool,
+  ShieldCheck,
+  Share2,
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useOrganization } from "@/contexts/OrganizationContext";
-import type { TaskReport } from "@/hooks/useTaskReports";
+import type { TaskReport, RecordClientSignatureInput } from "@/hooks/useTaskReports";
 import { notifyStatsChanged } from "@/hooks/useAdminStats";
 import {
   DELIVERY_META,
@@ -31,6 +34,8 @@ import {
   formatTimeSpent,
   REVIEW_META,
 } from "@/lib/reportFormatters";
+import { buildWhatsAppShareUrl, isReportSealed } from "@/lib/probativeUtils";
+import ClientSignatureDialog from "@/components/ClientSignatureDialog";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { cn } from "@/lib/utils";
 
@@ -44,6 +49,10 @@ interface ProjectTaskActionsProps {
     comment?: string,
     options?: { taskId?: string; closeTask?: boolean }
   ) => Promise<boolean>;
+  onRecordSignature?: (
+    reportId: string,
+    input: RecordClientSignatureInput
+  ) => Promise<any>;
   onTaskDeleted: (taskId: string) => void;
   onTaskClosed: (taskId: string) => void;
   onTaskReopened?: (taskId: string) => void;
@@ -54,6 +63,7 @@ const ProjectTaskActions = ({
   taskReport,
   canManage,
   onReviewReport,
+  onRecordSignature,
   onTaskDeleted,
   onTaskClosed,
   onTaskReopened,
@@ -64,7 +74,10 @@ const ProjectTaskActions = ({
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [isCloseConfirmOpen, setIsCloseConfirmOpen] = useState(false);
   const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
+  const [isSignatureDialogOpen, setIsSignatureDialogOpen] = useState(false);
   const [exporting, setExporting] = useState<"pdf" | "docx" | null>(null);
+
+  const reportSealed = taskReport ? isReportSealed(taskReport) : false;
 
   // Validation dans la modale rapport
   const [isReviewing, setIsReviewing] = useState(false);
@@ -225,6 +238,15 @@ const ProjectTaskActions = ({
   // Lazy-load jsPDF / docx uniquement au clic d'export
   const handleDownload = async (format: "pdf" | "docx") => {
     if (!taskReport) return;
+    if (format === "docx" && isReportSealed(taskReport)) {
+      toast({
+        title: "Brouillon Word verrouillé",
+        description:
+          "Ce PV est scellé (signé ou validé). Utilisez l'export PDF scellé (Loi 43-20).",
+        variant: "destructive",
+      });
+      return;
+    }
     setExporting(format);
     try {
       const exporters = await import("@/lib/reportExporters");
@@ -233,13 +255,13 @@ const ProjectTaskActions = ({
           ? await exporters.exportReportToPdf(taskReport, branding)
           : await exporters.exportReportToDocx(taskReport, branding);
       toast({
-        title: "Export réussi",
+        title: format === "pdf" && isReportSealed(taskReport) ? "PV PDF scellé téléchargé" : "Export réussi",
         description: `Fichier ${fileName} téléchargé.`,
       });
-    } catch {
+    } catch (err: any) {
       toast({
         title: "Erreur",
-        description: "Impossible d'exporter le rapport.",
+        description: err?.message || "Impossible d'exporter le rapport.",
         variant: "destructive",
       });
     } finally {
@@ -369,6 +391,18 @@ const ProjectTaskActions = ({
                   >
                     {REVIEW_META[taskReport.review_status]?.label}
                   </Badge>
+                  {taskReport.client_signature_path && (
+                    <Badge className="rounded-[4px] border border-[#CBE1D5] bg-[#EAF3EE] text-[10.5px] text-[#1E5641]">
+                      <PenTool className="mr-1 h-2.5 w-2.5" />
+                      Signé client ({taskReport.client_signer_name})
+                    </Badge>
+                  )}
+                  {reportSealed && (
+                    <Badge className="rounded-[4px] border border-[#CBE1D5] bg-white font-mono text-[10px] text-[#1E5641]">
+                      <ShieldCheck className="mr-1 h-2.5 w-2.5" />
+                      SHA-256
+                    </Badge>
+                  )}
                   {task.closed_by_admin && (
                     <Badge className="rounded-[4px] border border-[#DDD8CE] bg-[#EFECE6] text-[10.5px] text-[#57534E]">
                       Tâche clôturée
@@ -563,39 +597,93 @@ const ProjectTaskActions = ({
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 border-t border-[#EFECE6] pt-3">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleDownload("docx")}
-                  disabled={exporting !== null}
-                  className="rounded-[5px] border-[#D6D1C7] text-xs"
-                >
-                  {exporting === "docx" ? (
-                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EFECE6] pt-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      window.open(
+                        buildWhatsAppShareUrl(taskReport, branding),
+                        "_blank",
+                        "noopener,noreferrer"
+                      )
+                    }
+                    className="rounded-[5px] border-[#CBE1D5] bg-white text-xs font-medium text-[#1E5641] hover:bg-[#EAF3EE]"
+                  >
+                    <Share2 className="mr-1.5 h-3.5 w-3.5" />
+                    WhatsApp
+                  </Button>
+                  {canManage && onRecordSignature && !taskReport.client_signature_path && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setIsSignatureDialogOpen(true)}
+                      className="rounded-[5px] border-[#D6D1C7] bg-white text-xs text-[#181715] hover:border-[#C84B31]"
+                    >
+                      <PenTool className="mr-1.5 h-3.5 w-3.5 text-[#C84B31]" />
+                      Faire signer le client
+                    </Button>
                   )}
-                  Word (.docx)
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={() => handleDownload("pdf")}
-                  disabled={exporting !== null}
-                  className="rounded-[5px] bg-[#181715] text-xs text-[#F6F4EF] hover:bg-[#C84B31]"
-                >
-                  {exporting === "pdf" ? (
-                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Download className="mr-1.5 h-3.5 w-3.5" />
-                  )}
-                  Exporter PDF
-                </Button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleDownload("docx")}
+                    disabled={reportSealed || exporting !== null}
+                    title={
+                      reportSealed
+                        ? "PV scellé (Loi 43-20) : brouillon Word verrouillé"
+                        : "Télécharger en brouillon Word éditable"
+                    }
+                    className={cn(
+                      "rounded-[5px] text-xs",
+                      reportSealed
+                        ? "cursor-not-allowed border-[#E3DFD7] bg-[#FAF9F6] text-[#9A948C]"
+                        : "border-[#D6D1C7]"
+                    )}
+                  >
+                    {exporting === "docx" ? (
+                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    ) : reportSealed ? (
+                      <Lock className="mr-1.5 h-3.5 w-3.5" />
+                    ) : (
+                      <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
+                    )}
+                    {reportSealed ? "Word verrouillé" : "Word (.docx)"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => handleDownload("pdf")}
+                    disabled={exporting !== null}
+                    className="rounded-[5px] bg-[#181715] text-xs text-[#F6F4EF] hover:bg-[#C84B31]"
+                  >
+                    {exporting === "pdf" ? (
+                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="mr-1.5 h-3.5 w-3.5" />
+                    )}
+                    {reportSealed ? "Exporter PDF scellé" : "Exporter PDF"}
+                  </Button>
+                </div>
               </div>
             </div>
           )}
         </DialogContent>
       </Dialog>
+
+      {onRecordSignature && (
+        <ClientSignatureDialog
+          report={taskReport ?? null}
+          open={isSignatureDialogOpen}
+          onOpenChange={setIsSignatureDialogOpen}
+          onConfirmSignature={onRecordSignature}
+        />
+      )}
     </>
   );
 };

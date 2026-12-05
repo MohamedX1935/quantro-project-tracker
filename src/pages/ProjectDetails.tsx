@@ -74,7 +74,7 @@ const ProjectDetails = () => {
   const { users, user } = useAuth();
   const { projects, updateProject, isLoading: projectsLoading } = useProjects();
   // Charger les rapports UNE seule fois pour toutes les tâches (évite le N+1)
-  const { reports, reviewTaskReport } = useTaskReports();
+  const { reports, reviewTaskReport, recordClientSignature } = useTaskReports();
 
   const reportsByTaskId = useMemo(
     () => new Map(reports.map((r) => [r.task_id, r])),
@@ -965,6 +965,7 @@ const ProjectDetails = () => {
                           taskReport={reportsByTaskId.get(task.id)}
                           canManage={canManage}
                           onReviewReport={reviewTaskReport}
+                          onRecordSignature={recordClientSignature}
                           onTaskDeleted={handleTaskDeleted}
                           onTaskClosed={handleTaskClosed}
                           onTaskReopened={handleTaskReopened}

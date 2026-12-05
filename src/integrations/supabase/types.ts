@@ -388,12 +388,19 @@ export type Database = {
         Row: {
           attachments: Json | null
           checklist: NonNullable<Json>
+          client_consent_accepted: boolean
+          client_signature_path: string | null
+          client_signed_at: string | null
+          client_signer_email: string | null
+          client_signer_name: string | null
+          client_signer_role: string | null
           created_at: string
           delivery_status: string
           difficulties: string | null
           employee_id: string | null
           generated_report: string | null
           id: string
+          integrity_sha256: string | null
           location: string | null
           organization_id: string
           quality_rating: string | null
@@ -403,7 +410,14 @@ export type Database = {
           reviewed_at: string | null
           reviewed_by: string | null
           reviewer_comment: string | null
+          sealed_at: string | null
+          signed_accuracy_m: number | null
+          signed_latitude: number | null
+          signed_longitude: number | null
           solutions: string | null
+          stamped_pv_name: string | null
+          stamped_pv_path: string | null
+          stamped_pv_uploaded_at: string | null
           summary: string
           task_id: string
           time_spent: number | null
@@ -413,12 +427,19 @@ export type Database = {
         Insert: {
           attachments?: Json | null
           checklist?: NonNullable<Json>
+          client_consent_accepted?: boolean
+          client_signature_path?: string | null
+          client_signed_at?: string | null
+          client_signer_email?: string | null
+          client_signer_name?: string | null
+          client_signer_role?: string | null
           created_at?: string
           delivery_status?: string
           difficulties?: string | null
           employee_id?: string | null
           generated_report?: string | null
           id?: string
+          integrity_sha256?: string | null
           location?: string | null
           organization_id?: string
           quality_rating?: string | null
@@ -428,7 +449,14 @@ export type Database = {
           reviewed_at?: string | null
           reviewed_by?: string | null
           reviewer_comment?: string | null
+          sealed_at?: string | null
+          signed_accuracy_m?: number | null
+          signed_latitude?: number | null
+          signed_longitude?: number | null
           solutions?: string | null
+          stamped_pv_name?: string | null
+          stamped_pv_path?: string | null
+          stamped_pv_uploaded_at?: string | null
           summary: string
           task_id: string
           time_spent?: number | null
@@ -437,12 +465,19 @@ export type Database = {
         Update: {
           attachments?: Json | null
           checklist?: NonNullable<Json>
+          client_consent_accepted?: boolean
+          client_signature_path?: string | null
+          client_signed_at?: string | null
+          client_signer_email?: string | null
+          client_signer_name?: string | null
+          client_signer_role?: string | null
           created_at?: string
           delivery_status?: string
           difficulties?: string | null
           employee_id?: string | null
           generated_report?: string | null
           id?: string
+          integrity_sha256?: string | null
           location?: string | null
           organization_id?: string
           quality_rating?: string | null
@@ -452,7 +487,14 @@ export type Database = {
           reviewed_at?: string | null
           reviewed_by?: string | null
           reviewer_comment?: string | null
+          sealed_at?: string | null
+          signed_accuracy_m?: number | null
+          signed_latitude?: number | null
+          signed_longitude?: number | null
           solutions?: string | null
+          stamped_pv_name?: string | null
+          stamped_pv_path?: string | null
+          stamped_pv_uploaded_at?: string | null
           summary?: string
           task_id?: string
           time_spent?: number | null

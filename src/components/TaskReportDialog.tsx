@@ -25,11 +25,17 @@ import {
   Clock,
   Calendar,
   AlertCircle,
+  PenTool,
+  LocateFixed,
+  Loader2,
+  CheckCircle2,
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import SignaturePad, { type SignaturePadHandle } from "@/components/SignaturePad";
 import type { TaskReport, CreateReportInput } from "@/hooks/useTaskReports";
+import { capturePunctualGps, type PunctualGpsPosition } from "@/lib/probativeUtils";
 import {
   buildExecutiveSummary,
   cleanAndFormatNotes,
@@ -100,6 +106,17 @@ const TaskReportDialog = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
 
+  // Signature tactile client optionnelle sur site (Sprint 2)
+  const sigPadRef = useRef<SignaturePadHandle | null>(null);
+  const [enableClientSig, setEnableClientSig] = useState(false);
+  const [signerName, setSignerName] = useState("");
+  const [signerRole, setSignerRole] = useState("");
+  const [signerEmail, setSignerEmail] = useState("");
+  const [consentAccepted, setConsentAccepted] = useState(false);
+  const [hasClientSignature, setHasClientSignature] = useState(false);
+  const [gpsPosition, setGpsPosition] = useState<PunctualGpsPosition | null>(null);
+  const [isLocatingGps, setIsLocatingGps] = useState(false);
+
   const taskId = existingReport?.task_id ?? task?.id ?? "";
   const taskTitle = existingReport?.task?.title ?? task?.title ?? "";
   const projectName = existingReport?.task?.project?.name ?? task?.project?.name ?? "";
@@ -114,6 +131,13 @@ const TaskReportDialog = ({
     setStep(1);
     setPendingFiles([]);
     setDraftSavedAt(null);
+    setEnableClientSig(false);
+    setSignerName("");
+    setSignerRole("");
+    setSignerEmail("");
+    setConsentAccepted(false);
+    setHasClientSignature(false);
+    setGpsPosition(null);
 
     if (existingReport) {
       setSummary(existingReport.summary || "");
@@ -376,13 +400,82 @@ const TaskReportDialog = ({
     return uploaded;
   };
 
+  const handleCaptureGps = async () => {
+    setIsLocatingGps(true);
+    try {
+      const pos = await capturePunctualGps();
+      setGpsPosition(pos);
+      toast({
+        title: "Position sur site certifiée",
+        description: `${pos.latitude}, ${pos.longitude} (±${pos.accuracy} m)`,
+      });
+    } catch (err: any) {
+      toast({
+        title: "Localisation indisponible",
+        description: err?.message || "Impossible de récupérer les coordonnées GPS.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsLocatingGps(false);
+    }
+  };
+
   const handleSubmit = async () => {
     if (!validateStep(1) || !validateStep(2)) return;
+
+    const canCollectSig = enableClientSig && !existingReport?.client_signature_path;
+    if (canCollectSig) {
+      if (!signerName.trim() || !signerRole.trim()) {
+        toast({
+          title: "Informations du signataire incomplètes",
+          description: "Renseignez le nom et la fonction du représentant client (ou désactivez la signature sur place).",
+          variant: "destructive",
+        });
+        return;
+      }
+      if (!consentAccepted) {
+        toast({
+          title: "Consentement requis",
+          description: "Le signataire doit cocher la case d'acceptation contradictoire.",
+          variant: "destructive",
+        });
+        return;
+      }
+      if (!hasClientSignature || sigPadRef.current?.isEmpty()) {
+        toast({
+          title: "Signature manuscrite requise",
+          description: "Demandez au client de signer dans le cadre prévu.",
+          variant: "destructive",
+        });
+        return;
+      }
+    }
 
     setIsSubmitting(true);
     try {
       const allAttachments = await uploadAttachments();
       const parsedTime = parseFloat(timeSpent);
+
+      let uploadedSigPath: string | undefined;
+      let signedAtIso: string | undefined;
+
+      if (canCollectSig && user) {
+        const sigBlob = await sigPadRef.current?.toPngBlob();
+        if (!sigBlob) {
+          throw new Error("Impossible d'extraire l'image de la signature.");
+        }
+        uploadedSigPath = `${user.id}/${taskId}/sig_${Date.now()}.png`;
+        const { error: sigErr } = await supabase.storage
+          .from("task-reports")
+          .upload(uploadedSigPath, sigBlob, {
+            contentType: "image/png",
+            upsert: false,
+          });
+        if (sigErr) {
+          throw new Error("Erreur lors de l'enregistrement de la signature client.");
+        }
+        signedAtIso = new Date().toISOString();
+      }
 
       const reportPayload: CreateReportInput = {
         task_id: taskId,
@@ -398,6 +491,19 @@ const TaskReportDialog = ({
         checklist,
         location: location.trim() || undefined,
         attachments: allAttachments,
+        ...(uploadedSigPath
+          ? {
+              client_signer_name: signerName.trim(),
+              client_signer_role: signerRole.trim(),
+              client_signer_email: signerEmail.trim() || undefined,
+              client_signature_path: uploadedSigPath,
+              client_signed_at: signedAtIso,
+              client_consent_accepted: true,
+              signed_latitude: gpsPosition?.latitude ?? null,
+              signed_longitude: gpsPosition?.longitude ?? null,
+              signed_accuracy_m: gpsPosition?.accuracy ?? null,
+            }
+          : {}),
       };
 
       await onComplete(reportPayload, existingReport?.id);
@@ -878,6 +984,135 @@ const TaskReportDialog = ({
                       </div>
                     </div>
                   ))}
+                </div>
+              )}
+
+              {/* Signature tactile du client sur site (Optionnel — Loi 43-20 / Art. 334 C. Com.) */}
+              {!existingReport?.client_signature_path ? (
+                <div className="rounded-[6px] border border-[#DDD8CE] bg-[#FAF9F6] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <PenTool className="h-4 w-4 text-[#C84B31]" />
+                      <div>
+                        <p className="text-xs font-semibold text-[#181715]">
+                          Réception & Signature tactile du client sur place
+                        </p>
+                        <p className="text-[11px] text-[#6E6963]">
+                          Optionnel — faites signer le client directement sur l’écran ou plus tard depuis le PV.
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant={enableClientSig ? "default" : "outline"}
+                      size="sm"
+                      onClick={() => setEnableClientSig((v) => !v)}
+                      className={cn(
+                        "h-8 rounded-[5px] text-xs",
+                        enableClientSig
+                          ? "bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]"
+                          : "border-[#D6D1C7] bg-white text-[#181715]"
+                      )}
+                    >
+                      {enableClientSig ? "Masquer le pavé" : "Faire signer maintenant"}
+                    </Button>
+                  </div>
+
+                  {enableClientSig && (
+                    <div className="mt-4 space-y-3 border-t border-[#E3DFD7] pt-4">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div className="space-y-1">
+                          <Label className="text-[11px] font-semibold uppercase tracking-wider text-[#44403B]">
+                            Nom & Prénom du signataire *
+                          </Label>
+                          <Input
+                            value={signerName}
+                            onChange={(e) => setSignerName(e.target.value)}
+                            placeholder="Ex. M. Karim Tazi"
+                            className="h-8 rounded-[4px] border-[#D6D1C7] bg-white text-xs"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-[11px] font-semibold uppercase tracking-wider text-[#44403B]">
+                            Fonction / Qualité *
+                          </Label>
+                          <Input
+                            value={signerRole}
+                            onChange={(e) => setSignerRole(e.target.value)}
+                            placeholder="Ex. Responsable Maintenance / Site"
+                            className="h-8 rounded-[4px] border-[#D6D1C7] bg-white text-xs"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:items-end">
+                        <div className="space-y-1">
+                          <Label className="text-[11px] font-semibold uppercase tracking-wider text-[#44403B]">
+                            Email client (notification PV)
+                          </Label>
+                          <Input
+                            type="email"
+                            value={signerEmail}
+                            onChange={(e) => setSignerEmail(e.target.value)}
+                            placeholder="client@entreprise.ma (optionnel)"
+                            className="h-8 rounded-[4px] border-[#D6D1C7] bg-white text-xs"
+                          />
+                        </div>
+                        <div>
+                          {gpsPosition ? (
+                            <div className="flex h-8 items-center justify-between rounded-[4px] border border-[#CBE1D5] bg-[#EAF3EE] px-2.5 font-mono text-[10.5px] text-[#1E5641]">
+                              <span className="truncate">
+                                <CheckCircle2 className="mr-1 inline h-3 w-3" />
+                                GPS : {gpsPosition.latitude.toFixed(4)}, {gpsPosition.longitude.toFixed(4)}
+                              </span>
+                              <span className="ml-1 shrink-0">±{gpsPosition.accuracy}m</span>
+                            </div>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={handleCaptureGps}
+                              disabled={isLocatingGps}
+                              className="h-8 w-full rounded-[4px] border-[#D6D1C7] bg-white text-xs text-[#181715] hover:border-[#C84B31]"
+                            >
+                              {isLocatingGps ? (
+                                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <LocateFixed className="mr-1.5 h-3.5 w-3.5 text-[#C84B31]" />
+                              )}
+                              Certifier position GPS (opt-in)
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+
+                      <SignaturePad
+                        ref={sigPadRef}
+                        onChange={setHasClientSignature}
+                        disabled={isSubmitting}
+                      />
+
+                      <label className="flex cursor-pointer items-start gap-2.5 rounded-[4px] border border-[#DDD8CE] bg-white p-2.5 text-[11.5px] leading-relaxed text-[#23201D]">
+                        <input
+                          type="checkbox"
+                          checked={consentAccepted}
+                          onChange={(e) => setConsentAccepted(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 shrink-0 accent-[#1E5641]"
+                        />
+                        <span>
+                          Je confirme être habilité(e) à réceptionner la prestation décrite et accepte la consignation électronique horodatée de ce PV (Loi 43-20 & Art. 334 C. Com.).
+                        </span>
+                      </label>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 rounded-[5px] border border-[#CBE1D5] bg-[#EAF3EE] px-3 py-2 text-xs text-[#1E5641]">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <span>
+                    Signature client déjà enregistrée ({existingReport.client_signer_name}).
+                  </span>
                 </div>
               )}
 

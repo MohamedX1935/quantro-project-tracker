@@ -52,8 +52,8 @@ const SECTION_META: Record<string, { title: string; subtitle: string }> = {
     subtitle: "Arbitrage des demandes de report d’échéance",
   },
   reports: {
-    title: "Rapports d’intervention",
-    subtitle: "Comptes rendus de fin de tâche, validations, pièces jointes et exports PDF / Word",
+    title: "Procès-verbaux & Rapports",
+    subtitle: "PV d’intervention contradictoires, signatures client, scellement SHA-256 et export comptable Loi 69-21",
   },
   users: {
     title: "Comptes & Accès",

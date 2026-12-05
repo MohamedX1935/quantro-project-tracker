@@ -12,6 +12,7 @@ import {
   type ReportChecklistItem,
   type ReviewStatus,
 } from '@/lib/reportFormatters';
+import { computeReportSha256 } from '@/lib/probativeUtils';
 
 export interface TaskReport {
   id: string;
@@ -33,6 +34,21 @@ export interface TaskReport {
   reviewed_by: string | null;
   reviewed_at: string | null;
   reviewer_comment: string | null;
+  // Sprint 2 — Signature tactile client, GPS ponctuel, Scellement SHA-256 & Cachet humide
+  client_signer_name: string | null;
+  client_signer_role: string | null;
+  client_signer_email: string | null;
+  client_signature_path: string | null;
+  client_signed_at: string | null;
+  client_consent_accepted: boolean;
+  signed_latitude: number | null;
+  signed_longitude: number | null;
+  signed_accuracy_m: number | null;
+  integrity_sha256: string | null;
+  sealed_at: string | null;
+  stamped_pv_path: string | null;
+  stamped_pv_name: string | null;
+  stamped_pv_uploaded_at: string | null;
   created_at: string;
   updated_at: string;
   task?: {
@@ -78,6 +94,28 @@ export interface CreateReportInput {
   checklist?: ReportChecklistItem[];
   location?: string;
   attachments?: ReportAttachment[];
+  // Signature client optionnelle recueillie sur place lors de la soumission
+  client_signer_name?: string;
+  client_signer_role?: string;
+  client_signer_email?: string;
+  client_signature_path?: string;
+  client_signed_at?: string;
+  client_consent_accepted?: boolean;
+  signed_latitude?: number | null;
+  signed_longitude?: number | null;
+  signed_accuracy_m?: number | null;
+}
+
+export interface RecordClientSignatureInput {
+  taskId: string;
+  signerName: string;
+  signerRole: string;
+  signerEmail?: string;
+  signatureBlob: Blob;
+  consentAccepted: boolean;
+  latitude?: number | null;
+  longitude?: number | null;
+  accuracy?: number | null;
 }
 
 export const useTaskReports = () => {
@@ -182,6 +220,20 @@ export const useTaskReports = () => {
           reviewed_by: row.reviewed_by,
           reviewed_at: row.reviewed_at,
           reviewer_comment: row.reviewer_comment,
+          client_signer_name: row.client_signer_name,
+          client_signer_role: row.client_signer_role,
+          client_signer_email: row.client_signer_email,
+          client_signature_path: row.client_signature_path,
+          client_signed_at: row.client_signed_at,
+          client_consent_accepted: Boolean(row.client_consent_accepted),
+          signed_latitude: row.signed_latitude !== null ? Number(row.signed_latitude) : null,
+          signed_longitude: row.signed_longitude !== null ? Number(row.signed_longitude) : null,
+          signed_accuracy_m: row.signed_accuracy_m !== null ? Number(row.signed_accuracy_m) : null,
+          integrity_sha256: row.integrity_sha256,
+          sealed_at: row.sealed_at,
+          stamped_pv_path: row.stamped_pv_path,
+          stamped_pv_name: row.stamped_pv_name,
+          stamped_pv_uploaded_at: row.stamped_pv_uploaded_at,
           created_at: row.created_at,
           updated_at: row.updated_at,
           task: {
@@ -245,6 +297,7 @@ export const useTaskReports = () => {
 
     const deliveryStatus: DeliveryStatus = reportData.delivery_status ?? 'conforme';
     const checklist = reportData.checklist ?? [];
+    const attachments = reportData.attachments ?? [];
 
     const executiveSummary = buildExecutiveSummary({
       taskTitle: reportData.task_title,
@@ -256,6 +309,35 @@ export const useTaskReports = () => {
       difficulties: reportData.difficulties,
       solutions: reportData.solutions,
       checklist,
+    });
+
+    const hasClientSig = Boolean(reportData.client_signature_path);
+    const signedAt = hasClientSig
+      ? reportData.client_signed_at || new Date().toISOString()
+      : null;
+
+    const sha256 = await computeReportSha256({
+      task_id: reportData.task_id,
+      employee_id: user.id,
+      summary: reportData.summary,
+      difficulties: reportData.difficulties,
+      solutions: reportData.solutions,
+      recommendations: reportData.recommendations,
+      time_spent: parsedTime,
+      quality_rating: reportData.quality_rating,
+      delivery_status: deliveryStatus,
+      location: reportData.location,
+      checklist,
+      attachments,
+      review_status: 'en_attente',
+      client_signer_name: reportData.client_signer_name,
+      client_signer_role: reportData.client_signer_role,
+      client_signer_email: reportData.client_signer_email,
+      client_signature_path: reportData.client_signature_path,
+      client_signed_at: signedAt,
+      client_consent_accepted: Boolean(reportData.client_consent_accepted),
+      signed_latitude: reportData.signed_latitude,
+      signed_longitude: reportData.signed_longitude,
     });
 
     const insertData = {
@@ -270,8 +352,19 @@ export const useTaskReports = () => {
       delivery_status: deliveryStatus,
       checklist: checklist as unknown as Json,
       location: reportData.location?.trim() || null,
-      attachments: (reportData.attachments ?? []) as unknown as Json,
+      attachments: attachments as unknown as Json,
       generated_report: executiveSummary,
+      client_signer_name: reportData.client_signer_name?.trim() || null,
+      client_signer_role: reportData.client_signer_role?.trim() || null,
+      client_signer_email: reportData.client_signer_email?.trim().toLowerCase() || null,
+      client_signature_path: reportData.client_signature_path || null,
+      client_signed_at: signedAt,
+      client_consent_accepted: Boolean(reportData.client_consent_accepted),
+      signed_latitude: reportData.signed_latitude ?? null,
+      signed_longitude: reportData.signed_longitude ?? null,
+      signed_accuracy_m: reportData.signed_accuracy_m ?? null,
+      integrity_sha256: sha256,
+      sealed_at: hasClientSig ? signedAt : null,
     };
 
     const { data, error: insertError } = await supabase
@@ -292,6 +385,8 @@ export const useTaskReports = () => {
 
   const updateTaskReport = async (reportId: string, reportData: Partial<CreateReportInput>) => {
     if (!user) return null;
+
+    const existing = reports.find((r) => r.id === reportId);
 
     const parsedTime =
       reportData.time_spent !== undefined &&
@@ -318,6 +413,58 @@ export const useTaskReports = () => {
       checklist: reportData.checklist,
     });
 
+    const hasNewSig = Boolean(reportData.client_signature_path);
+    const sigPath = reportData.client_signature_path || existing?.client_signature_path || null;
+    const signedAt = hasNewSig
+      ? reportData.client_signed_at || new Date().toISOString()
+      : existing?.client_signed_at || null;
+    const signerName =
+      reportData.client_signer_name?.trim() || existing?.client_signer_name || null;
+    const signerRole =
+      reportData.client_signer_role?.trim() || existing?.client_signer_role || null;
+    const signerEmail =
+      reportData.client_signer_email?.trim().toLowerCase() || existing?.client_signer_email || null;
+    const consent =
+      reportData.client_consent_accepted !== undefined
+        ? Boolean(reportData.client_consent_accepted)
+        : Boolean(existing?.client_consent_accepted);
+    const lat =
+      reportData.signed_latitude !== undefined
+        ? reportData.signed_latitude
+        : existing?.signed_latitude ?? null;
+    const lng =
+      reportData.signed_longitude !== undefined
+        ? reportData.signed_longitude
+        : existing?.signed_longitude ?? null;
+    const acc =
+      reportData.signed_accuracy_m !== undefined
+        ? reportData.signed_accuracy_m
+        : existing?.signed_accuracy_m ?? null;
+
+    const sha256 = await computeReportSha256({
+      task_id: reportData.task_id || existing?.task_id || '',
+      employee_id: existing?.employee_id || user.id,
+      summary: reportData.summary || existing?.summary || '',
+      difficulties: reportData.difficulties ?? existing?.difficulties,
+      solutions: reportData.solutions ?? existing?.solutions,
+      recommendations: reportData.recommendations ?? existing?.recommendations,
+      time_spent: parsedTime,
+      quality_rating: reportData.quality_rating ?? existing?.quality_rating,
+      delivery_status: reportData.delivery_status ?? existing?.delivery_status ?? 'conforme',
+      location: reportData.location ?? existing?.location,
+      checklist: reportData.checklist ?? existing?.checklist ?? [],
+      attachments: reportData.attachments ?? existing?.attachments ?? [],
+      review_status: 'en_attente',
+      client_signer_name: signerName,
+      client_signer_role: signerRole,
+      client_signer_email: signerEmail,
+      client_signature_path: sigPath,
+      client_signed_at: signedAt,
+      client_consent_accepted: consent,
+      signed_latitude: lat,
+      signed_longitude: lng,
+    });
+
     const { data, error: updateError } = await supabase
       .from('task_reports')
       .update({
@@ -332,6 +479,17 @@ export const useTaskReports = () => {
         location: reportData.location?.trim() || null,
         attachments: (reportData.attachments ?? []) as unknown as Json,
         generated_report: executiveSummary,
+        client_signer_name: signerName,
+        client_signer_role: signerRole,
+        client_signer_email: signerEmail,
+        client_signature_path: sigPath,
+        client_signed_at: signedAt,
+        client_consent_accepted: consent,
+        signed_latitude: lat,
+        signed_longitude: lng,
+        signed_accuracy_m: acc,
+        integrity_sha256: sha256,
+        sealed_at: sigPath ? existing?.sealed_at || signedAt : existing?.sealed_at || null,
       })
       .eq('id', reportId)
       .select()
@@ -357,6 +515,50 @@ export const useTaskReports = () => {
 
     const now = new Date().toISOString();
 
+    // Récupérer la ligne courante pour recalculer l'empreinte SHA-256 de scellement
+    const { data: currentRow } = await supabase
+      .from('task_reports')
+      .select('*')
+      .eq('id', reportId)
+      .maybeSingle();
+
+    let sha256 = currentRow?.integrity_sha256 ?? null;
+    let sealedAt = currentRow?.sealed_at ?? null;
+
+    if (currentRow) {
+      sha256 = await computeReportSha256({
+        task_id: currentRow.task_id,
+        employee_id: currentRow.employee_id,
+        summary: currentRow.summary,
+        difficulties: currentRow.difficulties,
+        solutions: currentRow.solutions,
+        recommendations: currentRow.recommendations,
+        time_spent: currentRow.time_spent,
+        quality_rating: currentRow.quality_rating,
+        delivery_status: currentRow.delivery_status,
+        location: currentRow.location,
+        checklist: parseChecklist(currentRow.checklist),
+        attachments: parseAttachments(currentRow.attachments),
+        review_status: status,
+        reviewed_by: user.id,
+        reviewed_at: now,
+        client_signer_name: currentRow.client_signer_name,
+        client_signer_role: currentRow.client_signer_role,
+        client_signer_email: currentRow.client_signer_email,
+        client_signature_path: currentRow.client_signature_path,
+        client_signed_at: currentRow.client_signed_at,
+        client_consent_accepted: Boolean(currentRow.client_consent_accepted),
+        signed_latitude: currentRow.signed_latitude,
+        signed_longitude: currentRow.signed_longitude,
+      });
+
+      if (status === 'valide') {
+        sealedAt = currentRow.sealed_at || now;
+      } else if (!currentRow.client_signature_path) {
+        sealedAt = null;
+      }
+    }
+
     const { error: reviewError } = await supabase
       .from('task_reports')
       .update({
@@ -364,6 +566,8 @@ export const useTaskReports = () => {
         reviewed_by: user.id,
         reviewed_at: now,
         reviewer_comment: status === 'valide' ? null : comment?.trim() || null,
+        integrity_sha256: sha256,
+        sealed_at: sealedAt,
       })
       .eq('id', reportId);
 
@@ -406,6 +610,152 @@ export const useTaskReports = () => {
     return true;
   };
 
+  const recordClientSignature = async (
+    reportId: string,
+    input: RecordClientSignatureInput
+  ): Promise<{
+    client_signature_path: string;
+    client_signed_at: string;
+    integrity_sha256: string;
+    sealed_at: string;
+  } | null> => {
+    if (!user) return null;
+
+    const sigPath = `${user.id}/${input.taskId}/sig_${Date.now()}.png`;
+    const { error: uploadError } = await supabase.storage
+      .from('task-reports')
+      .upload(sigPath, input.signatureBlob, {
+        contentType: 'image/png',
+        upsert: false,
+      });
+
+    if (uploadError) {
+      console.error('Error uploading client signature:', uploadError);
+      throw new Error('Impossible d’enregistrer l’image de signature client.');
+    }
+
+    const signedAt = new Date().toISOString();
+
+    const { data: currentRow, error: fetchErr } = await supabase
+      .from('task_reports')
+      .select('*')
+      .eq('id', reportId)
+      .single();
+
+    if (fetchErr || !currentRow) {
+      throw new Error('Rapport introuvable pour le scellement.');
+    }
+
+    const sha256 = await computeReportSha256({
+      task_id: currentRow.task_id,
+      employee_id: currentRow.employee_id,
+      summary: currentRow.summary,
+      difficulties: currentRow.difficulties,
+      solutions: currentRow.solutions,
+      recommendations: currentRow.recommendations,
+      time_spent: currentRow.time_spent,
+      quality_rating: currentRow.quality_rating,
+      delivery_status: currentRow.delivery_status,
+      location: currentRow.location,
+      checklist: parseChecklist(currentRow.checklist),
+      attachments: parseAttachments(currentRow.attachments),
+      review_status: currentRow.review_status,
+      reviewed_by: currentRow.reviewed_by,
+      reviewed_at: currentRow.reviewed_at,
+      client_signer_name: input.signerName.trim(),
+      client_signer_role: input.signerRole.trim(),
+      client_signer_email: input.signerEmail?.trim().toLowerCase() || null,
+      client_signature_path: sigPath,
+      client_signed_at: signedAt,
+      client_consent_accepted: Boolean(input.consentAccepted),
+      signed_latitude: input.latitude ?? null,
+      signed_longitude: input.longitude ?? null,
+    });
+
+    const sealedAt = currentRow.sealed_at || signedAt;
+
+    const { error: updateErr } = await supabase
+      .from('task_reports')
+      .update({
+        client_signer_name: input.signerName.trim(),
+        client_signer_role: input.signerRole.trim(),
+        client_signer_email: input.signerEmail?.trim().toLowerCase() || null,
+        client_signature_path: sigPath,
+        client_signed_at: signedAt,
+        client_consent_accepted: Boolean(input.consentAccepted),
+        signed_latitude: input.latitude ?? null,
+        signed_longitude: input.longitude ?? null,
+        signed_accuracy_m: input.accuracy ?? null,
+        integrity_sha256: sha256,
+        sealed_at: sealedAt,
+      })
+      .eq('id', reportId);
+
+    if (updateErr) {
+      console.error('Error recording client signature:', updateErr);
+      throw new Error(updateErr.message || 'Impossible de sceller la signature sur ce rapport.');
+    }
+
+    await fetchTaskReports();
+    notifyStatsChanged();
+
+    return {
+      client_signature_path: sigPath,
+      client_signed_at: signedAt,
+      integrity_sha256: sha256,
+      sealed_at: sealedAt,
+    };
+  };
+
+  const uploadStampedPv = async (
+    reportId: string,
+    taskId: string,
+    file: File
+  ): Promise<{
+    stamped_pv_path: string;
+    stamped_pv_name: string;
+    stamped_pv_uploaded_at: string;
+  } | null> => {
+    if (!user) return null;
+
+    const cleanName = file.name
+      .replace(/[^a-zA-Z0-9.-]/g, '_')
+      .replace(/_{2,}/g, '_');
+    const filePath = `${user.id}/${taskId}/stamped_${Date.now()}_${cleanName}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from('task-reports')
+      .upload(filePath, file);
+
+    if (uploadError) {
+      console.error('Error uploading stamped PV:', uploadError);
+      throw new Error('Impossible de téléverser le PV cacheté.');
+    }
+
+    const uploadedAt = new Date().toISOString();
+
+    const { error: updateError } = await supabase
+      .from('task_reports')
+      .update({
+        stamped_pv_path: filePath,
+        stamped_pv_name: file.name,
+        stamped_pv_uploaded_at: uploadedAt,
+      })
+      .eq('id', reportId);
+
+    if (updateError) {
+      console.error('Error linking stamped PV:', updateError);
+      throw new Error('Impossible d’associer le PV cacheté au rapport.');
+    }
+
+    await fetchTaskReports();
+    return {
+      stamped_pv_path: filePath,
+      stamped_pv_name: file.name,
+      stamped_pv_uploaded_at: uploadedAt,
+    };
+  };
+
   const closeTaskFromReport = async (taskId: string): Promise<boolean> => {
     if (!user) return false;
 
@@ -440,6 +790,8 @@ export const useTaskReports = () => {
     createTaskReport,
     updateTaskReport,
     reviewTaskReport,
+    recordClientSignature,
+    uploadStampedPv,
     closeTaskFromReport,
     refreshReports: fetchTaskReports,
   };
