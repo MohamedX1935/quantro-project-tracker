@@ -8,6 +8,7 @@ import {
   type ReportChecklistItem,
   type ReviewStatus,
 } from '@/lib/reportFormatters';
+import type { TechnicalReadingItem } from '@/lib/sectorPacks';
 
 export interface PunctualGpsPosition {
   latitude: number;
@@ -25,6 +26,9 @@ export interface CanonicalReportHashInput {
   solutions?: string | null;
   recommendations?: string | null;
   time_spent?: number | null;
+  arrival_time?: string | null;
+  departure_time?: string | null;
+  technical_readings?: TechnicalReadingItem[];
   quality_rating?: string | null;
   delivery_status?: DeliveryStatus | string | null;
   location?: string | null;
@@ -63,7 +67,13 @@ export function isReportSealed(
  * sur les données probantes du rapport, ses pièces jointes et ses visas.
  */
 export async function computeReportSha256(input: CanonicalReportHashInput): Promise<string> {
-  const canonical = {
+  const hasFieldMetrics = Boolean(
+    input.arrival_time ||
+      input.departure_time ||
+      (input.technical_readings && input.technical_readings.length > 0)
+  );
+
+  const canonical: Record<string, unknown> = {
     schema: 'quantro-pv-v2',
     task_id: input.task_id,
     employee_id: input.employee_id || null,
@@ -102,6 +112,17 @@ export async function computeReportSha256(input: CanonicalReportHashInput): Prom
         ? Number(Number(input.signed_longitude).toFixed(6))
         : null,
   };
+
+  if (hasFieldMetrics) {
+    canonical.arrival_time = input.arrival_time || null;
+    canonical.departure_time = input.departure_time || null;
+    canonical.technical_readings = (input.technical_readings || []).map((r) => ({
+      label: r.label.trim(),
+      reference_sn: r.reference_sn.trim(),
+      value: r.value.trim(),
+      status: r.status,
+    }));
+  }
 
   const payload = JSON.stringify(canonical);
   const bytes = new TextEncoder().encode(payload);
@@ -303,8 +324,11 @@ export function exportAccountingCsv(
     'Projet_Chantier',
     'Tache_Prestation',
     'Etat_Livraison',
+    'Statut_Reserves',
     'Intervenant',
+    'Horaires_Site',
     'Heures_Declarees',
+    'Nb_Releves_Techniques',
     'Date_Validation_Direction',
     'Position_GPS_Signature',
     'Empreinte_SHA256',
@@ -320,6 +344,16 @@ export function exportAccountingCsv(
       r.time_spent !== null && r.time_spent !== undefined
         ? String(r.time_spent).replace('.', ',')
         : '';
+    const horairesStr =
+      r.arrival_time || r.departure_time
+        ? `${r.arrival_time || '—'} -> ${r.departure_time || '—'}`
+        : '';
+    const reserveStatus =
+      r.delivery_status === 'avec_reserves'
+        ? r.reserve_lifted_at
+          ? `Levees le ${formatCsvDate(r.reserve_lifted_at)}`
+          : 'Reserves actives'
+        : 'Sans reserve';
     const gpsText =
       r.signed_latitude !== null &&
       r.signed_latitude !== undefined &&
@@ -327,33 +361,35 @@ export function exportAccountingCsv(
       r.signed_longitude !== undefined
         ? `${r.signed_latitude}, ${r.signed_longitude}`
         : '';
-    // Préserver les 15 chiffres de l'ICE (souvent commençant par 00) dans Excel
-    const safeIce = proj?.client_ice ? `'${proj.client_ice}` : '';
 
-    return [
-      r.reference_code || r.id.slice(0, 8),
-      formatCsvDate(serviceDoneIso),
-      computeLoi6921InvoiceDeadline(serviceDoneIso),
-      REVIEW_META[r.review_status]?.label || r.review_status,
-      r.client_signature_path ? 'Oui' : 'Non',
-      r.client_signer_name || '',
-      r.client_signer_role || '',
-      formatCsvDate(r.client_signed_at),
-      r.stamped_pv_path ? 'Oui' : 'Non',
-      proj?.client_name || '',
-      safeIce,
-      proj?.po_number || '',
-      proj?.name || '',
-      r.task?.title || '',
-      DELIVERY_META[r.delivery_status]?.label || r.delivery_status,
-      empName,
-      hoursFr,
-      formatCsvDate(r.reviewed_at),
-      gpsText,
-      r.integrity_sha256 || '',
-    ]
-      .map(escapeCsvCell)
-      .join(';');
+    const cells = [
+      escapeCsvCell(r.reference_code || r.id.slice(0, 8)),
+      escapeCsvCell(formatCsvDate(serviceDoneIso)),
+      escapeCsvCell(computeLoi6921InvoiceDeadline(serviceDoneIso)),
+      escapeCsvCell(REVIEW_META[r.review_status]?.label || r.review_status),
+      escapeCsvCell(r.client_signature_path ? 'Oui' : 'Non'),
+      escapeCsvCell(r.client_signer_name || ''),
+      escapeCsvCell(r.client_signer_role || ''),
+      escapeCsvCell(formatCsvDate(r.client_signed_at)),
+      escapeCsvCell(r.stamped_pv_path ? 'Oui' : 'Non'),
+      escapeCsvCell(proj?.client_name || ''),
+      // Formule texte Excel : conserve les 15 chiffres (y compris les zéros initiaux) sans apostrophe visible
+      proj?.client_ice ? `="${proj.client_ice.replace(/"/g, '')}"` : '""',
+      escapeCsvCell(proj?.po_number || ''),
+      escapeCsvCell(proj?.name || ''),
+      escapeCsvCell(r.task?.title || ''),
+      escapeCsvCell(DELIVERY_META[r.delivery_status]?.label || r.delivery_status),
+      escapeCsvCell(reserveStatus),
+      escapeCsvCell(empName),
+      escapeCsvCell(horairesStr),
+      escapeCsvCell(hoursFr),
+      escapeCsvCell(r.technical_readings?.length ?? 0),
+      escapeCsvCell(formatCsvDate(r.reviewed_at)),
+      escapeCsvCell(gpsText),
+      escapeCsvCell(r.integrity_sha256 || ''),
+    ];
+
+    return cells.join(';');
   });
 
   const bom = '\uFEFF';

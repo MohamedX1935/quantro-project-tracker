@@ -1,5 +1,5 @@
-import React, { useState, ReactNode } from 'react';
-import { LogOut, Menu, X, Building2 } from 'lucide-react';
+import React, { useEffect, useState, ReactNode } from 'react';
+import { LogOut, Menu, X, Building2, WifiOff } from 'lucide-react';
 import { QuantroBrand } from '@/components/QuantroMark';
 import { useAuth, type User } from '@/contexts/AuthContext';
 import { useOrganization } from '@/contexts/OrganizationContext';
@@ -41,8 +41,22 @@ export const AppShell = ({
   children,
 }: AppShellProps) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
   const { activeOrgId, setActiveOrgId } = useAuth();
   const { organization, organizations, logoUrl } = useOrganization();
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   const accentColor = organization?.brand_color || '#C84B31';
 
@@ -251,6 +265,15 @@ export const AppShell = ({
             </span>
           </div>
         </header>
+
+        {!isOnline && (
+          <div className="flex items-center justify-center gap-2 border-b border-[#EAD4B0] bg-[#FDF4E7] px-4 py-2 text-xs font-medium text-[#9A5B13]">
+            <WifiOff className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              Mode terrain hors-ligne actif — vos PV, photos et signatures client sont conservés localement (IndexedDB) jusqu’au retour du réseau.
+            </span>
+          </div>
+        )}
 
         <main className="mx-auto w-full max-w-[1360px] flex-1 px-4 py-7 sm:px-8">
           {children}

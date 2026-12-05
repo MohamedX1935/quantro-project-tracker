@@ -13,6 +13,10 @@ import {
   type ReviewStatus,
 } from '@/lib/reportFormatters';
 import { computeReportSha256 } from '@/lib/probativeUtils';
+import {
+  parseTechnicalReadings,
+  type TechnicalReadingItem,
+} from '@/lib/sectorPacks';
 
 export interface TaskReport {
   id: string;
@@ -24,6 +28,9 @@ export interface TaskReport {
   solutions: string | null;
   recommendations: string | null;
   time_spent: number | null;
+  arrival_time: string | null;
+  departure_time: string | null;
+  technical_readings: TechnicalReadingItem[];
   quality_rating: string | null;
   delivery_status: DeliveryStatus;
   checklist: ReportChecklistItem[];
@@ -49,6 +56,12 @@ export interface TaskReport {
   stamped_pv_path: string | null;
   stamped_pv_name: string | null;
   stamped_pv_uploaded_at: string | null;
+  // Sprint 3 — Levée de réserves contradictoire
+  reserve_lifted_at: string | null;
+  reserve_lifted_by: string | null;
+  reserve_lift_note: string | null;
+  reserve_lift_attachment_path: string | null;
+  reserve_lift_attachment_name: string | null;
   created_at: string;
   updated_at: string;
   task?: {
@@ -65,6 +78,7 @@ export interface TaskReport {
       client_name?: string | null;
       client_ice?: string | null;
       po_number?: string | null;
+      sector_pack?: string | null;
     };
   };
   employee?: {
@@ -74,6 +88,11 @@ export interface TaskReport {
     specialty: string | null;
   };
   reviewer?: {
+    first_name: string | null;
+    last_name: string | null;
+    username: string;
+  } | null;
+  reserve_lifter?: {
     first_name: string | null;
     last_name: string | null;
     username: string;
@@ -89,6 +108,9 @@ export interface CreateReportInput {
   solutions?: string;
   recommendations?: string;
   time_spent?: string | number | null;
+  arrival_time?: string | null;
+  departure_time?: string | null;
+  technical_readings?: TechnicalReadingItem[];
   quality_rating?: string;
   delivery_status?: DeliveryStatus;
   checklist?: ReportChecklistItem[];
@@ -104,6 +126,12 @@ export interface CreateReportInput {
   signed_latitude?: number | null;
   signed_longitude?: number | null;
   signed_accuracy_m?: number | null;
+}
+
+export interface LiftReservesInput {
+  taskId: string;
+  note: string;
+  file?: File | null;
 }
 
 export interface RecordClientSignatureInput {
@@ -149,7 +177,8 @@ export const useTaskReports = () => {
               created_by,
               client_name,
               client_ice,
-              po_number
+              po_number,
+              sector_pack
             )
           )
         `);
@@ -171,7 +200,7 @@ export const useTaskReports = () => {
       const userIds = Array.from(
         new Set(
           (data ?? [])
-            .flatMap((r) => [r.employee_id, r.reviewed_by])
+            .flatMap((r) => [r.employee_id, r.reviewed_by, r.reserve_lifted_by])
             .filter((id): id is string => Boolean(id))
         )
       );
@@ -199,6 +228,7 @@ export const useTaskReports = () => {
       const transformed: TaskReport[] = (data ?? []).map((row) => {
         const emp = row.employee_id ? usersMap.get(row.employee_id) : undefined;
         const rev = row.reviewed_by ? usersMap.get(row.reviewed_by) : undefined;
+        const lifter = row.reserve_lifted_by ? usersMap.get(row.reserve_lifted_by) : undefined;
 
         return {
           id: row.id,
@@ -210,6 +240,9 @@ export const useTaskReports = () => {
           solutions: row.solutions,
           recommendations: row.recommendations,
           time_spent: row.time_spent,
+          arrival_time: row.arrival_time,
+          departure_time: row.departure_time,
+          technical_readings: parseTechnicalReadings(row.technical_readings),
           quality_rating: row.quality_rating,
           delivery_status: (row.delivery_status as DeliveryStatus) || 'conforme',
           checklist: parseChecklist(row.checklist),
@@ -234,6 +267,11 @@ export const useTaskReports = () => {
           stamped_pv_path: row.stamped_pv_path,
           stamped_pv_name: row.stamped_pv_name,
           stamped_pv_uploaded_at: row.stamped_pv_uploaded_at,
+          reserve_lifted_at: row.reserve_lifted_at,
+          reserve_lifted_by: row.reserve_lifted_by,
+          reserve_lift_note: row.reserve_lift_note,
+          reserve_lift_attachment_path: row.reserve_lift_attachment_path,
+          reserve_lift_attachment_name: row.reserve_lift_attachment_name,
           created_at: row.created_at,
           updated_at: row.updated_at,
           task: {
@@ -250,6 +288,7 @@ export const useTaskReports = () => {
               client_name: row.project_tasks?.projects?.client_name ?? null,
               client_ice: row.project_tasks?.projects?.client_ice ?? null,
               po_number: row.project_tasks?.projects?.po_number ?? null,
+              sector_pack: row.project_tasks?.projects?.sector_pack ?? null,
             },
           },
           employee: emp
@@ -265,6 +304,13 @@ export const useTaskReports = () => {
                 first_name: rev.first_name,
                 last_name: rev.last_name,
                 username: rev.username,
+              }
+            : null,
+          reserve_lifter: lifter
+            ? {
+                first_name: lifter.first_name,
+                last_name: lifter.last_name,
+                username: lifter.username,
               }
             : null,
         };
@@ -298,6 +344,11 @@ export const useTaskReports = () => {
     const deliveryStatus: DeliveryStatus = reportData.delivery_status ?? 'conforme';
     const checklist = reportData.checklist ?? [];
     const attachments = reportData.attachments ?? [];
+    const technicalReadings = (reportData.technical_readings ?? []).filter(
+      (r) => r.label.trim() || r.value.trim() || r.reference_sn.trim()
+    );
+    const arrivalTime = reportData.arrival_time?.trim() || null;
+    const departureTime = reportData.departure_time?.trim() || null;
 
     const executiveSummary = buildExecutiveSummary({
       taskTitle: reportData.task_title,
@@ -324,6 +375,9 @@ export const useTaskReports = () => {
       solutions: reportData.solutions,
       recommendations: reportData.recommendations,
       time_spent: parsedTime,
+      arrival_time: arrivalTime,
+      departure_time: departureTime,
+      technical_readings: technicalReadings,
       quality_rating: reportData.quality_rating,
       delivery_status: deliveryStatus,
       location: reportData.location,
@@ -348,6 +402,9 @@ export const useTaskReports = () => {
       solutions: reportData.solutions?.trim() || null,
       recommendations: reportData.recommendations?.trim() || null,
       time_spent: parsedTime,
+      arrival_time: arrivalTime,
+      departure_time: departureTime,
+      technical_readings: technicalReadings as unknown as Json,
       quality_rating: reportData.quality_rating?.trim() || null,
       delivery_status: deliveryStatus,
       checklist: checklist as unknown as Json,
@@ -441,6 +498,18 @@ export const useTaskReports = () => {
         ? reportData.signed_accuracy_m
         : existing?.signed_accuracy_m ?? null;
 
+    const arrivalTime =
+      reportData.arrival_time !== undefined
+        ? reportData.arrival_time?.trim() || null
+        : existing?.arrival_time ?? null;
+    const departureTime =
+      reportData.departure_time !== undefined
+        ? reportData.departure_time?.trim() || null
+        : existing?.departure_time ?? null;
+    const technicalReadings = (
+      reportData.technical_readings ?? existing?.technical_readings ?? []
+    ).filter((r) => r.label.trim() || r.value.trim() || r.reference_sn.trim());
+
     const sha256 = await computeReportSha256({
       task_id: reportData.task_id || existing?.task_id || '',
       employee_id: existing?.employee_id || user.id,
@@ -449,6 +518,9 @@ export const useTaskReports = () => {
       solutions: reportData.solutions ?? existing?.solutions,
       recommendations: reportData.recommendations ?? existing?.recommendations,
       time_spent: parsedTime,
+      arrival_time: arrivalTime,
+      departure_time: departureTime,
+      technical_readings: technicalReadings,
       quality_rating: reportData.quality_rating ?? existing?.quality_rating,
       delivery_status: reportData.delivery_status ?? existing?.delivery_status ?? 'conforme',
       location: reportData.location ?? existing?.location,
@@ -473,6 +545,9 @@ export const useTaskReports = () => {
         solutions: reportData.solutions?.trim() || null,
         recommendations: reportData.recommendations?.trim() || null,
         time_spent: parsedTime,
+        arrival_time: arrivalTime,
+        departure_time: departureTime,
+        technical_readings: technicalReadings as unknown as Json,
         quality_rating: reportData.quality_rating?.trim() || null,
         delivery_status: reportData.delivery_status ?? 'conforme',
         checklist: (reportData.checklist ?? []) as unknown as Json,
@@ -534,6 +609,9 @@ export const useTaskReports = () => {
         solutions: currentRow.solutions,
         recommendations: currentRow.recommendations,
         time_spent: currentRow.time_spent,
+        arrival_time: currentRow.arrival_time,
+        departure_time: currentRow.departure_time,
+        technical_readings: parseTechnicalReadings(currentRow.technical_readings),
         quality_rating: currentRow.quality_rating,
         delivery_status: currentRow.delivery_status,
         location: currentRow.location,
@@ -654,6 +732,9 @@ export const useTaskReports = () => {
       solutions: currentRow.solutions,
       recommendations: currentRow.recommendations,
       time_spent: currentRow.time_spent,
+      arrival_time: currentRow.arrival_time,
+      departure_time: currentRow.departure_time,
+      technical_readings: parseTechnicalReadings(currentRow.technical_readings),
       quality_rating: currentRow.quality_rating,
       delivery_status: currentRow.delivery_status,
       location: currentRow.location,
@@ -756,6 +837,59 @@ export const useTaskReports = () => {
     };
   };
 
+  const liftReportReserves = async (
+    reportId: string,
+    input: LiftReservesInput
+  ): Promise<boolean> => {
+    if (!user) return false;
+
+    let attachmentPath: string | null = null;
+    let attachmentName: string | null = null;
+
+    if (input.file) {
+      const cleanName = input.file.name
+        .replace(/[^a-zA-Z0-9.-]/g, '_')
+        .replace(/_{2,}/g, '_');
+      attachmentPath = `${user.id}/${input.taskId}/reserve_lift_${Date.now()}_${cleanName}`;
+
+      const { error: uploadErr } = await supabase.storage
+        .from('task-reports')
+        .upload(attachmentPath, input.file);
+
+      if (uploadErr) {
+        console.error('Error uploading reserve lift proof:', uploadErr);
+        throw new Error('Impossible de téléverser la preuve de levée de réserves.');
+      }
+      attachmentName = input.file.name;
+    }
+
+    const liftedAt = new Date().toISOString();
+
+    const { error: updateErr } = await supabase
+      .from('task_reports')
+      .update({
+        reserve_lifted_at: liftedAt,
+        reserve_lifted_by: user.id,
+        reserve_lift_note: input.note.trim(),
+        ...(attachmentPath
+          ? {
+              reserve_lift_attachment_path: attachmentPath,
+              reserve_lift_attachment_name: attachmentName,
+            }
+          : {}),
+      })
+      .eq('id', reportId);
+
+    if (updateErr) {
+      console.error('Error lifting reserves:', updateErr);
+      throw new Error(updateErr.message || 'Impossible d’enregistrer la levée de réserves.');
+    }
+
+    await fetchTaskReports();
+    notifyStatsChanged();
+    return true;
+  };
+
   const closeTaskFromReport = async (taskId: string): Promise<boolean> => {
     if (!user) return false;
 
@@ -792,6 +926,7 @@ export const useTaskReports = () => {
     reviewTaskReport,
     recordClientSignature,
     uploadStampedPv,
+    liftReportReserves,
     closeTaskFromReport,
     refreshReports: fetchTaskReports,
   };

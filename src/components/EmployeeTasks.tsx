@@ -1,13 +1,14 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Calendar, Search, Clock, FileText, CheckCircle, Play } from "lucide-react";
+import { Calendar, Search, Clock, FileText, CheckCircle, Play, HardDriveDownload } from "lucide-react";
 import { useEmployeeTasks } from "@/hooks/useEmployeeTasks";
 import { useExtensionRequests } from "@/hooks/useExtensionRequests";
 import { useTaskReports, type CreateReportInput } from "@/hooks/useTaskReports";
+import { listOfflineDraftTaskIds } from "@/lib/offlineDraftStore";
 import { toast } from "@/hooks/use-toast";
 import TaskDetailsDialog from "./TaskDetailsDialog";
 import TaskReportDialog from "./TaskReportDialog";
@@ -28,6 +29,16 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
   const [isDetailsDialogOpen, setIsDetailsDialogOpen] = useState(false);
   const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
   const [isExtensionDialogOpen, setIsExtensionDialogOpen] = useState(false);
+  const [offlineDraftTaskIds, setOfflineDraftTaskIds] = useState<Set<string>>(new Set());
+
+  const refreshOfflineDrafts = useCallback(async () => {
+    const ids = await listOfflineDraftTaskIds();
+    setOfflineDraftTaskIds(new Set(ids));
+  }, []);
+
+  useEffect(() => {
+    refreshOfflineDrafts();
+  }, [refreshOfflineDrafts]);
 
   const activeTab = controlledTab ?? internalTab;
   const setActiveTab = (val: string) => {
@@ -292,6 +303,12 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
                             Clôturée par admin
                           </Badge>
                         )}
+                        {offlineDraftTaskIds.has(task.id) && task.status !== "Terminé" && (
+                          <Badge className="inline-flex items-center gap-1 rounded-[4px] border border-[#CBE1D5] bg-[#EAF3EE] text-[11px] font-medium text-[#1E5641] hover:bg-[#EAF3EE]">
+                            <HardDriveDownload className="h-3 w-3" />
+                            Brouillon hors-ligne prêt
+                          </Badge>
+                        )}
                       </div>
                       {task.description && (
                         <p className="mb-3 line-clamp-2 text-sm text-[#6E6963]">{task.description}</p>
@@ -356,7 +373,7 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
                                 className="rounded-[5px] bg-[#1E5641] text-[#F6F4EF] hover:bg-[#174332]"
                               >
                                 <CheckCircle className="mr-1.5 h-3.5 w-3.5" />
-                                Terminer
+                                {offlineDraftTaskIds.has(task.id) ? "Synchroniser PV" : "Terminer"}
                               </Button>
                               {hasPendingExt ? (
                                 <Button
@@ -423,6 +440,7 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
         open={isReportDialogOpen}
         onOpenChange={setIsReportDialogOpen}
         onComplete={handleCompleteTask}
+        onOfflineSaved={refreshOfflineDrafts}
       />
 
       <ExtensionRequestDialog

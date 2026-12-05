@@ -202,6 +202,22 @@ const OrganizationSettings = () => {
         solutions: "Adaptation immédiate du séquencement d'équipe permettant de respecter l'heure de remise en service.",
         recommendations: "Planifier la première visite de contrôle préventif à J+90.",
         time_spent: 4.5,
+        arrival_time: "08:30",
+        departure_time: "13:00",
+        technical_readings: [
+          {
+            label: "Équipement principal installé",
+            reference_sn: "S/N QTR-2026-8841",
+            value: "Tension 231 V · Essai nominal",
+            status: "conforme",
+          },
+          {
+            label: "Contrôle d'isolement & continuité terre",
+            reference_sn: "Certificat #042",
+            value: "3.8 Ω (< seuil réglementaire)",
+            status: "conforme",
+          },
+        ],
         quality_rating: "excellent",
         delivery_status: "conforme",
         checklist: [

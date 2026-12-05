@@ -19,18 +19,29 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { X, Users } from "lucide-react";
+import { X, Users, Network, Sun, Wrench, Layers } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { useProjects } from "@/contexts/ProjectContext";
 import { useAuth, type User } from "@/contexts/AuthContext";
 import { EmployeeSpecialtyPicker } from "@/components/EmployeeSpecialtyPicker";
+import { SECTOR_PACKS, type SectorPackId } from "@/lib/sectorPacks";
+import { cn } from "@/lib/utils";
 
 interface CreateProjectDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
+const PACK_ICONS: Record<SectorPackId, React.ComponentType<{ className?: string }>> = {
+  standard: Layers,
+  it_securite: Network,
+  solaire_pv: Sun,
+  cvc_multitech: Wrench,
+};
+
 const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) => {
+  const [sectorPack, setSectorPack] = useState<SectorPackId>("standard");
+  const [generatePackTasks, setGeneratePackTasks] = useState(true);
   const [projectName, setProjectName] = useState("");
   const [description, setDescription] = useState("");
   const [deadline, setDeadline] = useState("");
@@ -45,6 +56,16 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
   const { createProject } = useProjects();
   const { users } = useAuth();
   const employees = users.filter((u) => u.role === "employee");
+
+  const handleSelectPack = (packId: SectorPackId) => {
+    const prevPack = SECTOR_PACKS[sectorPack];
+    const nextPack = SECTOR_PACKS[packId];
+    setSectorPack(packId);
+    // Pré-remplir la description si elle est vide ou égale au modèle précédent
+    if (!description.trim() || description.trim() === prevPack.defaultProjectDescription) {
+      setDescription(packId === "standard" ? "" : nextPack.defaultProjectDescription);
+    }
+  };
 
   const handleToggleEmployee = (emp: User) => {
     setSelectedEmployees((prev) =>
@@ -66,6 +87,12 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
 
     setIsCreating(true);
 
+    const activePack = SECTOR_PACKS[sectorPack];
+    const shouldGenerateTasks =
+      sectorPack !== "standard" &&
+      generatePackTasks &&
+      activePack.milestoneTasks.length > 0;
+
     const success = await createProject({
       name: projectName,
       description,
@@ -75,18 +102,23 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
       client_name: clientName,
       client_ice: clientIce,
       po_number: poNumber,
+      sector_pack: sectorPack,
+      generatePackTasks: shouldGenerateTasks,
       employeeIds: selectedEmployees.map((e) => e.id),
     });
 
     if (success) {
       toast({
         title: "Projet créé",
-        description:
-          selectedEmployees.length > 0
-            ? `Le projet "${projectName}" a été créé avec ${selectedEmployees.length} membre(s).`
-            : `Le projet "${projectName}" a été créé avec succès.`,
+        description: shouldGenerateTasks
+          ? `Le projet « ${projectName} » a été initialisé avec les ${activePack.milestoneTasks.length} jalons du pack ${activePack.shortLabel}.`
+          : selectedEmployees.length > 0
+          ? `Le projet « ${projectName} » a été créé avec ${selectedEmployees.length} membre(s).`
+          : `Le projet « ${projectName} » a été créé avec succès.`,
       });
 
+      setSectorPack("standard");
+      setGeneratePackTasks(true);
       setProjectName("");
       setDescription("");
       setDeadline("");
@@ -108,6 +140,8 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
     setIsCreating(false);
   };
 
+  const activePackDef = SECTOR_PACKS[sectorPack];
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto rounded-[6px] border-[#DDD8CE] bg-white sm:max-w-2xl">
@@ -116,11 +150,70 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
             Créer un nouveau projet
           </DialogTitle>
           <DialogDescription className="text-xs text-[#6E6963]">
-            Renseignez les informations du projet et constituez l’équipe par spécialité (survolez un profil pour voir sa disponibilité).
+            Choisissez un pack métier Maroc (avec checklists et jalons pré-configurés) ou un projet libre.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-5 py-2">
+          {/* Sélecteur Pack Métier Maroc (Sprint 3) */}
+          <div className="space-y-2.5">
+            <Label className="text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+              Pack Métier & Référentiel de Contrôle PV
+            </Label>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {(Object.keys(SECTOR_PACKS) as SectorPackId[]).map((packKey) => {
+                const pack = SECTOR_PACKS[packKey];
+                const Icon = PACK_ICONS[packKey];
+                const isSelected = sectorPack === packKey;
+                return (
+                  <button
+                    key={packKey}
+                    type="button"
+                    onClick={() => handleSelectPack(packKey)}
+                    className={cn(
+                      "flex flex-col items-start rounded-[5px] border p-3 text-left transition-colors",
+                      isSelected
+                        ? "border-[#181715] bg-[#FAF9F6] ring-1 ring-[#181715]"
+                        : "border-[#E3DFD7] bg-white hover:border-[#BDB6AA]"
+                    )}
+                  >
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 text-xs font-semibold text-[#181715]">
+                        <Icon
+                          className={cn(
+                            "h-3.5 w-3.5",
+                            isSelected ? "text-[#C84B31]" : "text-[#6E6963]"
+                          )}
+                        />
+                        {pack.shortLabel}
+                      </span>
+                      <span className="rounded-[3px] border border-[#DDD8CE] bg-white px-1.5 py-0.5 font-mono text-[9.5px] text-[#6E6963]">
+                        {pack.normBadge}
+                      </span>
+                    </div>
+                    <p className="mt-1 line-clamp-1 text-[11px] text-[#6E6963]">
+                      {pack.subtitle}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {sectorPack !== "standard" && activePackDef.milestoneTasks.length > 0 && (
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-[5px] border border-[#CBE1D5] bg-[#EAF3EE]/70 p-2.5 text-xs text-[#1E5641]">
+                <input
+                  type="checkbox"
+                  checked={generatePackTasks}
+                  onChange={(e) => setGeneratePackTasks(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-[#1E5641]"
+                />
+                <span>
+                  <strong>Générer automatiquement les {activePackDef.milestoneTasks.length} tâches jalons</strong> du pack {activePackDef.shortLabel} (échéances réparties jusqu’à la date limite) + activer sa checklist et ses relevés techniques dans les PV.
+                </span>
+              </label>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="projectName" className="text-xs font-semibold uppercase tracking-wider text-[#44403B]">
@@ -130,7 +223,7 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
                 id="projectName"
                 value={projectName}
                 onChange={(e) => setProjectName(e.target.value)}
-                placeholder="Ex. Déploiement Fibre & Wi-Fi 7"
+                placeholder="Ex. Centrale Solaire 100 kWc — Usine Ain Sebaa"
                 className="rounded-[5px] border-[#D6D1C7]"
               />
             </div>
@@ -186,7 +279,7 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
                 id="location"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
-                placeholder="Ex. Casablanca — Technopark, Bâtiment B"
+                placeholder="Ex. Casablanca — Zone Industrielle Ain Sebaa"
                 className="rounded-[5px] border-[#D6D1C7]"
               />
             </div>
@@ -277,7 +370,7 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
               employees={employees}
               selectedIds={selectedEmployees.map((e) => e.id)}
               onToggleEmployee={handleToggleEmployee}
-              maxHeightClass="max-h-[240px]"
+              maxHeightClass="max-h-[220px]"
             />
           </div>
         </div>

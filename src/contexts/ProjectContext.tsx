@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { notifyStatsChanged } from '@/hooks/useAdminStats';
+import { normalizeSectorPackId, SECTOR_PACKS } from '@/lib/sectorPacks';
 
 export interface Project {
   id: string;
@@ -12,6 +14,7 @@ export interface Project {
   client_name: string | null;
   client_ice: string | null;
   po_number: string | null;
+  sector_pack?: string | null;
   organization_id?: string;
   created_at: string;
   created_by: string | null;
@@ -28,6 +31,8 @@ interface ProjectContextType {
     client_name?: string;
     client_ice?: string;
     po_number?: string;
+    sector_pack?: string | null;
+    generatePackTasks?: boolean;
     employeeIds?: string[];
   }) => Promise<boolean>;
   updateProject: (
@@ -41,6 +46,7 @@ interface ProjectContextType {
       client_name?: string | null;
       client_ice?: string | null;
       po_number?: string | null;
+      sector_pack?: string | null;
     }
   ) => Promise<boolean>;
   deleteProject: (projectId: string) => Promise<boolean>;
@@ -98,11 +104,14 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
     client_name?: string;
     client_ice?: string;
     po_number?: string;
+    sector_pack?: string | null;
+    generatePackTasks?: boolean;
     employeeIds?: string[];
   }): Promise<boolean> => {
     if (!user) return false;
 
     try {
+      const packId = normalizeSectorPackId(projectData.sector_pack);
       const newProject: any = {
         name: projectData.name.trim(),
         description: projectData.description.trim(),
@@ -112,6 +121,7 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
         client_name: projectData.client_name?.trim() || null,
         client_ice: projectData.client_ice?.trim() || null,
         po_number: projectData.po_number?.trim() || null,
+        sector_pack: packId === 'standard' ? null : packId,
         created_by: user.id,
       };
       if (activeOrgId) {
@@ -144,7 +154,46 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
         }
       }
 
+      // Générer automatiquement les jalons types du Pack Métier Maroc sélectionné
+      const packDef = SECTOR_PACKS[packId];
+      if (projectData.generatePackTasks && packDef.milestoneTasks.length > 0) {
+        const startMs = Date.now();
+        const endDate = new Date(`${projectData.deadline.slice(0, 10)}T12:00:00`);
+        const endMs = Number.isNaN(endDate.getTime())
+          ? startMs + 14 * 86400 * 1000
+          : Math.max(startMs + 86400 * 1000, endDate.getTime());
+
+        const defaultAssignee =
+          projectData.employeeIds && projectData.employeeIds.length === 1
+            ? projectData.employeeIds[0]
+            : null;
+
+        const tasksPayload = packDef.milestoneTasks.map((m) => {
+          const targetMs = startMs + (endMs - startMs) * m.progressRatio;
+          const dueStr = new Date(targetMs).toISOString().slice(0, 10);
+          return {
+            project_id: created.id,
+            title: m.title,
+            description: m.description,
+            priority: m.priority,
+            status: 'À faire',
+            deadline: dueStr,
+            assignee_id: defaultAssignee,
+            assigned_by: user.id,
+          };
+        });
+
+        const { error: tasksErr } = await supabase
+          .from('project_tasks')
+          .insert(tasksPayload);
+
+        if (tasksErr) {
+          console.error('Error generating sector milestone tasks:', tasksErr);
+        }
+      }
+
       await refreshProjects();
+      notifyStatsChanged();
       return true;
     } catch (err) {
       console.error('Error creating project:', err);

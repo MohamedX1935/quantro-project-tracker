@@ -337,6 +337,7 @@ export type Database = {
           organization_id: string
           po_number: string | null
           priority: string
+          sector_pack: string | null
         }
         ComputedFields: never
         Insert: {
@@ -352,6 +353,7 @@ export type Database = {
           organization_id?: string
           po_number?: string | null
           priority?: string
+          sector_pack?: string | null
         }
         Update: {
           client_ice?: string | null
@@ -366,6 +368,7 @@ export type Database = {
           organization_id?: string
           po_number?: string | null
           priority?: string
+          sector_pack?: string | null
         }
         Relationships: [
           {
@@ -386,6 +389,7 @@ export type Database = {
       }
       task_reports: {
         Row: {
+          arrival_time: string | null
           attachments: Json | null
           checklist: NonNullable<Json>
           client_consent_accepted: boolean
@@ -396,6 +400,7 @@ export type Database = {
           client_signer_role: string | null
           created_at: string
           delivery_status: string
+          departure_time: string | null
           difficulties: string | null
           employee_id: string | null
           generated_report: string | null
@@ -406,6 +411,11 @@ export type Database = {
           quality_rating: string | null
           recommendations: string | null
           reference_code: string | null
+          reserve_lift_attachment_name: string | null
+          reserve_lift_attachment_path: string | null
+          reserve_lift_note: string | null
+          reserve_lifted_at: string | null
+          reserve_lifted_by: string | null
           review_status: string
           reviewed_at: string | null
           reviewed_by: string | null
@@ -420,11 +430,13 @@ export type Database = {
           stamped_pv_uploaded_at: string | null
           summary: string
           task_id: string
+          technical_readings: Json
           time_spent: number | null
           updated_at: string
         }
         ComputedFields: never
         Insert: {
+          arrival_time?: string | null
           attachments?: Json | null
           checklist?: NonNullable<Json>
           client_consent_accepted?: boolean
@@ -435,6 +447,7 @@ export type Database = {
           client_signer_role?: string | null
           created_at?: string
           delivery_status?: string
+          departure_time?: string | null
           difficulties?: string | null
           employee_id?: string | null
           generated_report?: string | null
@@ -445,6 +458,11 @@ export type Database = {
           quality_rating?: string | null
           recommendations?: string | null
           reference_code?: string | null
+          reserve_lift_attachment_name?: string | null
+          reserve_lift_attachment_path?: string | null
+          reserve_lift_note?: string | null
+          reserve_lifted_at?: string | null
+          reserve_lifted_by?: string | null
           review_status?: string
           reviewed_at?: string | null
           reviewed_by?: string | null
@@ -459,10 +477,12 @@ export type Database = {
           stamped_pv_uploaded_at?: string | null
           summary: string
           task_id: string
+          technical_readings?: Json
           time_spent?: number | null
           updated_at?: string
         }
         Update: {
+          arrival_time?: string | null
           attachments?: Json | null
           checklist?: NonNullable<Json>
           client_consent_accepted?: boolean
@@ -473,6 +493,7 @@ export type Database = {
           client_signer_role?: string | null
           created_at?: string
           delivery_status?: string
+          departure_time?: string | null
           difficulties?: string | null
           employee_id?: string | null
           generated_report?: string | null
@@ -483,6 +504,11 @@ export type Database = {
           quality_rating?: string | null
           recommendations?: string | null
           reference_code?: string | null
+          reserve_lift_attachment_name?: string | null
+          reserve_lift_attachment_path?: string | null
+          reserve_lift_note?: string | null
+          reserve_lifted_at?: string | null
+          reserve_lifted_by?: string | null
           review_status?: string
           reviewed_at?: string | null
           reviewed_by?: string | null
@@ -497,6 +523,7 @@ export type Database = {
           stamped_pv_uploaded_at?: string | null
           summary?: string
           task_id?: string
+          technical_readings?: Json
           time_spent?: number | null
           updated_at?: string
         }

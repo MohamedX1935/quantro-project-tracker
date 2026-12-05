@@ -12,6 +12,7 @@ import {
   type ReportAttachment,
 } from '@/lib/reportFormatters';
 import { computeReportSha256, isReportSealed } from '@/lib/probativeUtils';
+import { READING_STATUS_META } from '@/lib/sectorPacks';
 
 interface LoadedImage {
   attachment: ReportAttachment;
@@ -318,13 +319,23 @@ export async function exportReportToPdf(
     ]);
   }
 
+  const timeDisplay =
+    report.arrival_time || report.departure_time
+      ? `${formatTimeSpent(report.time_spent)} (${report.arrival_time || '—'} → ${report.departure_time || '—'})`
+      : formatTimeSpent(report.time_spent);
+
+  const deliveryDisplay =
+    report.delivery_status === 'avec_reserves' && report.reserve_lifted_at
+      ? `${deliveryMeta.label} (Levées le ${new Date(report.reserve_lifted_at).toLocaleDateString('fr-FR')})`
+      : deliveryMeta.label;
+
   metaRows.push(
     ['Projet / Chantier', proj?.name || 'Non spécifié', 'Intervenant', employeeLabel],
     [
       'Localisation / Site',
       report.location || proj?.location || 'Non spécifiée',
-      'Temps consacré',
-      formatTimeSpent(report.time_spent),
+      'Temps & Horaires site',
+      timeDisplay,
     ],
     [
       'Échéance / Écart',
@@ -334,7 +345,7 @@ export async function exportReportToPdf(
       'Auto-évaluation',
       formatQualityLabel(report.quality_rating),
     ],
-    ['État de livraison', deliveryMeta.label, 'Statut validation', reviewMeta.label]
+    ['État de livraison', deliveryDisplay, 'Statut validation', reviewMeta.label]
   );
 
   const colW = contentW / 2;
@@ -437,6 +448,67 @@ export async function exportReportToPdf(
   }
   y += 5;
 
+  // --- RELEVÉS TECHNIQUES, MESURES & NUMÉROS DE SÉRIE (SPRINT 3) ---
+  const readings = report.technical_readings || [];
+  if (readings.length > 0) {
+    drawSectionHeader('Relevés techniques, Mesures & Équipements (S/N)');
+    const rCols = [64, 42, 46, 26]; // total = 178mm = contentW
+    const rHeaders = ['Équipement / Point', 'Réf. / N° Série', 'Valeur relevée', 'Statut'];
+    ensureSpace(16);
+
+    doc.setFillColor(24, 23, 21);
+    doc.rect(margin, y, contentW, 7, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.4);
+    doc.setTextColor(246, 244, 239);
+    let rcx = margin;
+    rHeaders.forEach((h, i) => {
+      doc.text(h, rcx + 2, y + 4.8);
+      rcx += rCols[i];
+    });
+    y += 7;
+
+    readings.forEach((rd, idx) => {
+      ensureSpace(8);
+      doc.setFillColor(
+        idx % 2 === 0 ? 255 : 250,
+        idx % 2 === 0 ? 255 : 249,
+        idx % 2 === 0 ? 255 : 246
+      );
+      doc.setDrawColor(227, 223, 215);
+      doc.rect(margin, y, contentW, 7.5, 'FD');
+
+      const stMeta = READING_STATUS_META[rd.status] ?? READING_STATUS_META.conforme;
+      let rx = margin;
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(24, 23, 21);
+      doc.text(doc.splitTextToSize(rd.label || '—', rCols[0] - 4)[0] || '', rx + 2, y + 5);
+      rx += rCols[0];
+
+      doc.setFont('courier', 'normal');
+      doc.setFontSize(7.6);
+      doc.setTextColor(90, 86, 80);
+      doc.text(doc.splitTextToSize(rd.reference_sn || '—', rCols[1] - 4)[0] || '', rx + 2, y + 5);
+      rx += rCols[1];
+
+      doc.setFont('courier', 'bold');
+      doc.setFontSize(7.8);
+      doc.setTextColor(24, 23, 21);
+      doc.text(doc.splitTextToSize(rd.value || '—', rCols[2] - 4)[0] || '', rx + 2, y + 5);
+      rx += rCols[2];
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.4);
+      doc.setTextColor(stMeta.pdfColor[0], stMeta.pdfColor[1], stMeta.pdfColor[2]);
+      doc.text(stMeta.label, rx + 2, y + 5);
+
+      y += 7.5;
+    });
+    y += 6;
+  }
+
   // --- CHECKLIST DE CONTRÔLE ---
   if (report.checklist.length > 0) {
     drawSectionHeader('2. Points de contrôle qualité');
@@ -522,6 +594,50 @@ export async function exportReportToPdf(
       y += 4.8;
     }
     y += 6;
+  }
+
+  // --- AVENANT DE LEVÉE DE RÉSERVES (SPRINT 3) ---
+  if (report.delivery_status === 'avec_reserves' && report.reserve_lifted_at) {
+    const liftLines = doc.splitTextToSize(
+      report.reserve_lift_note || 'Réserves levées conformément aux prescriptions.',
+      contentW - 10
+    );
+    const liftBoxH = liftLines.length * 4.5 + 15;
+    ensureSpace(liftBoxH + 4);
+
+    doc.setFillColor(234, 243, 238);
+    doc.setDrawColor(203, 225, 213);
+    doc.rect(margin, y, contentW, liftBoxH, 'FD');
+    doc.setFillColor(30, 86, 65);
+    doc.rect(margin, y, 1.6, liftBoxH, 'F');
+
+    const liftedDateStr = new Date(report.reserve_lifted_at).toLocaleString('fr-FR');
+    const lifterName = report.reserve_lifter ? formatPerson(report.reserve_lifter) : 'Équipe technique';
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(30, 86, 65);
+    doc.text(
+      `AVENANT — PROCÈS-VERBAL DE LEVÉE DE RÉSERVES (LE ${liftedDateStr.toUpperCase()})`,
+      margin + 5,
+      y + 5.5
+    );
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.8);
+    doc.setTextColor(24, 23, 21);
+    doc.text(liftLines, margin + 5, y + 10.5);
+
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(7.3);
+    doc.setTextColor(90, 86, 80);
+    doc.text(
+      `Constaté par ${lifterName}${report.reserve_lift_attachment_name ? ` · Justificatif joint : ${report.reserve_lift_attachment_name}` : ''}`,
+      margin + 5,
+      y + liftBoxH - 2.5
+    );
+
+    y += liftBoxH + 6;
   }
 
   // --- PREUVES VISUELLES & DOCUMENTS JOINTS ---

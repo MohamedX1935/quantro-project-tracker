@@ -46,6 +46,8 @@ import {
   Mail,
   Copy,
   Upload,
+  Gauge,
+  ClipboardCheck,
 } from "lucide-react";
 import {
   useTaskReports,
@@ -58,6 +60,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
 import TaskReportDialog from "@/components/TaskReportDialog";
 import ClientSignatureDialog from "@/components/ClientSignatureDialog";
+import LiftReservesDialog from "@/components/LiftReservesDialog";
+import { READING_STATUS_META } from "@/lib/sectorPacks";
 import {
   buildExecutiveSummary,
   computeScheduleVariance,
@@ -108,6 +112,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
     reviewTaskReport,
     recordClientSignature,
     uploadStampedPv,
+    liftReportReserves,
     closeTaskFromReport,
   } = useTaskReports();
 
@@ -143,6 +148,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
   const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
   const [revisingReport, setRevisingReport] = useState<TaskReport | null>(null);
   const [signingReport, setSigningReport] = useState<TaskReport | null>(null);
+  const [liftingReport, setLiftingReport] = useState<TaskReport | null>(null);
   const [selectedImage, setSelectedImage] = useState<{ url: string; caption: string } | null>(null);
   const [isUploadingStamp, setIsUploadingStamp] = useState(false);
 
@@ -768,6 +774,12 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                       >
                         {deliveryMeta.shortLabel}
                       </Badge>
+                      {report.delivery_status === "avec_reserves" && report.reserve_lifted_at && (
+                        <Badge className="rounded-[4px] border border-[#CBE1D5] bg-[#EAF3EE] text-[10.5px] font-medium text-[#1E5641] hover:bg-[#EAF3EE]">
+                          <ClipboardCheck className="mr-1 h-2.5 w-2.5" />
+                          Réserves levées
+                        </Badge>
+                      )}
                       <Badge
                         className={cn(
                           "rounded-[4px] border text-[11px] font-medium hover:bg-transparent",
@@ -845,7 +857,18 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                       <span className="flex items-center gap-1 font-mono-num">
                         <Clock className="h-3.5 w-3.5 text-[#8E8982]" />
                         {formatTimeSpent(report.time_spent)}
+                        {(report.arrival_time || report.departure_time) && (
+                          <span className="text-[10.5px] text-[#8E8982]">
+                            ({report.arrival_time || "—"}→{report.departure_time || "—"})
+                          </span>
+                        )}
                       </span>
+                      {report.technical_readings.length > 0 && (
+                        <span className="flex items-center gap-1 font-mono text-[11px] text-[#181715]">
+                          <Gauge className="h-3 w-3 text-[#C84B31]" />
+                          {report.technical_readings.length} relevé(s)
+                        </span>
+                      )}
                       <span className="flex items-center gap-1 font-mono-num">
                         <Calendar className="h-3.5 w-3.5 text-[#8E8982]" />
                         {new Date(report.created_at).toLocaleDateString("fr-FR")}
@@ -888,6 +911,21 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                         Signer client
                       </Button>
                     )}
+
+                    {report.delivery_status === "avec_reserves" &&
+                      !report.reserve_lifted_at &&
+                      canAttachProofOrSign(report) && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setLiftingReport(report)}
+                          className="h-8 rounded-[5px] border-[#EAD4B0] bg-[#FDF4E7] px-2.5 text-xs font-medium text-[#9A5B13] hover:bg-[#F9E8CD]"
+                          title="Consigner les corrections et lever les réserves sur ce PV"
+                        >
+                          <ClipboardCheck className="mr-1.5 h-3.5 w-3.5" />
+                          Lever réserves
+                        </Button>
+                      )}
 
                     <Button
                       variant="outline"
@@ -1108,11 +1146,16 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                   <div className="grid grid-cols-2 gap-3 rounded-[6px] border border-[#E3DFD7] bg-[#FAF9F6] p-4 sm:grid-cols-4">
                     <div>
                       <p className="font-mono text-[10px] uppercase tracking-wider text-[#6E6963]">
-                        Temps consacré
+                        Temps & Horaires site
                       </p>
                       <p className="mt-1 font-mono-num text-sm font-semibold text-[#181715]">
                         {formatTimeSpent(selectedReport.time_spent)}
                       </p>
+                      {(selectedReport.arrival_time || selectedReport.departure_time) && (
+                        <p className="font-mono text-[10.5px] text-[#6E6963]">
+                          {selectedReport.arrival_time || "—"} → {selectedReport.departure_time || "—"}
+                        </p>
+                      )}
                     </div>
                     <div>
                       <p className="font-mono text-[10px] uppercase tracking-wider text-[#6E6963]">
@@ -1163,6 +1206,161 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                       {selectedReport.summary}
                     </p>
                   </div>
+
+                  {/* Tableau des Relevés Techniques, Mesures & Numéros de Série (Sprint 3) */}
+                  {selectedReport.technical_readings.length > 0 && (
+                    <div>
+                      <h4 className="mb-2 flex items-center gap-1.5 border-b border-[#EFECE6] pb-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-[#181715]">
+                        <Gauge className="h-3.5 w-3.5 text-[#C84B31]" />
+                        Relevés techniques, Mesures & Équipements ({selectedReport.technical_readings.length})
+                      </h4>
+                      <div className="overflow-x-auto rounded-[5px] border border-[#E3DFD7]">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-[#FAF9F6] font-mono text-[10px] uppercase tracking-wider text-[#6E6963]">
+                            <tr className="border-b border-[#E3DFD7]">
+                              <th className="px-3 py-2">Équipement / Point de mesure</th>
+                              <th className="px-3 py-2">Réf. / N° Série (S/N)</th>
+                              <th className="px-3 py-2">Valeur relevée</th>
+                              <th className="px-3 py-2">Conformité</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#EFECE6] bg-white">
+                            {selectedReport.technical_readings.map((rd, idx) => {
+                              const stMeta = READING_STATUS_META[rd.status] ?? READING_STATUS_META.conforme;
+                              return (
+                                <tr key={idx}>
+                                  <td className="px-3 py-2 font-medium text-[#181715]">
+                                    {rd.label || "—"}
+                                  </td>
+                                  <td className="px-3 py-2 font-mono text-[11px] text-[#6E6963]">
+                                    {rd.reference_sn || "—"}
+                                  </td>
+                                  <td className="px-3 py-2 font-mono text-[11px] font-semibold text-[#181715]">
+                                    {rd.value || "—"}
+                                  </td>
+                                  <td className="px-3 py-2">
+                                    <Badge
+                                      className={cn(
+                                        "rounded-[4px] border text-[10px] font-medium hover:bg-transparent",
+                                        stMeta.badgeClass
+                                      )}
+                                    >
+                                      {stMeta.label}
+                                    </Badge>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Workflow Contradictoire de Levée de Réserves (Sprint 3) */}
+                  {selectedReport.delivery_status === "avec_reserves" && (
+                    <div
+                      className={cn(
+                        "rounded-[6px] border p-4",
+                        selectedReport.reserve_lifted_at
+                          ? "border-[#CBE1D5] bg-[#EAF3EE]/60"
+                          : "border-[#EAD4B0] bg-[#FDF4E7]/70"
+                      )}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <ClipboardCheck
+                            className={cn(
+                              "h-4 w-4",
+                              selectedReport.reserve_lifted_at
+                                ? "text-[#1E5641]"
+                                : "text-[#9A5B13]"
+                            )}
+                          />
+                          <h4 className="font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-[#181715]">
+                            Suivi & Procès-Verbal de Levée de Réserves
+                          </h4>
+                        </div>
+                        {selectedReport.reserve_lifted_at ? (
+                          <Badge className="rounded-[4px] border border-[#CBE1D5] bg-[#1E5641] text-[10.5px] text-white">
+                            Réserves levées le{" "}
+                            {new Date(selectedReport.reserve_lifted_at).toLocaleDateString("fr-FR")}
+                          </Badge>
+                        ) : (
+                          canAttachProofOrSign(selectedReport) && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => setLiftingReport(selectedReport)}
+                              className="h-8 rounded-[5px] bg-[#9A5B13] text-xs font-medium text-white hover:bg-[#7D490E]"
+                            >
+                              <ClipboardCheck className="mr-1.5 h-3.5 w-3.5" />
+                              Lever les réserves maintenant
+                            </Button>
+                          )
+                        )}
+                      </div>
+
+                      {selectedReport.reserve_lifted_at ? (
+                        <div className="mt-2.5 space-y-2 text-xs text-[#23201D]">
+                          <p className="whitespace-pre-wrap leading-relaxed">
+                            {selectedReport.reserve_lift_note}
+                          </p>
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 font-mono text-[10.5px] text-[#6E6963]">
+                            <span>
+                              Constaté par {formatPerson(selectedReport.reserve_lifter)} le{" "}
+                              {new Date(selectedReport.reserve_lifted_at).toLocaleString("fr-FR")}
+                            </span>
+                            {selectedReport.reserve_lift_attachment_path && (
+                              <div className="flex gap-1.5">
+                                {isImagePath(
+                                  selectedReport.reserve_lift_attachment_name ||
+                                    selectedReport.reserve_lift_attachment_path
+                                ) && (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() =>
+                                      handlePreviewImage(
+                                        selectedReport.reserve_lift_attachment_path!,
+                                        selectedReport.reserve_lift_attachment_name ||
+                                          "Preuve de levée de réserves"
+                                      )
+                                    }
+                                    className="h-7 rounded-[4px] border-[#CBE1D5] bg-white px-2 text-xs text-[#1E5641]"
+                                  >
+                                    <Eye className="mr-1 h-3 w-3" />
+                                    Voir preuve
+                                  </Button>
+                                )}
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() =>
+                                    handleDownloadAttachment(
+                                      selectedReport.reserve_lift_attachment_path!,
+                                      selectedReport.reserve_lift_attachment_name ||
+                                        "levee_reserves"
+                                    )
+                                  }
+                                  className="h-7 rounded-[4px] border-[#CBE1D5] bg-white px-2 text-xs text-[#1E5641]"
+                                >
+                                  <Download className="mr-1 h-3 w-3" />
+                                  Télécharger justificatif
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="mt-1.5 text-xs text-[#9A5B13]">
+                          Cette prestation a été réceptionnée avec réserves. Consignez ici la reprise technique pour générer l’avenant officiel de levée de réserves sur le PDF.
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                   {/* Checklist */}
                   {selectedReport.checklist.length > 0 && (
@@ -1736,6 +1934,14 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
         open={!!signingReport}
         onOpenChange={(o) => !o && setSigningReport(null)}
         onConfirmSignature={recordClientSignature}
+      />
+
+      {/* Modale de levée de réserves contradictoire */}
+      <LiftReservesDialog
+        report={liftingReport}
+        open={!!liftingReport}
+        onOpenChange={(o) => !o && setLiftingReport(null)}
+        onConfirmLift={liftReportReserves}
       />
 
       {/* Wizard en mode révision (côté Employé si complément demandé) */}

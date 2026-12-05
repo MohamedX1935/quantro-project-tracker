@@ -31,6 +31,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { notifyStatsChanged } from "@/hooks/useAdminStats";
+import { normalizeSectorPackId, SECTOR_PACKS } from "@/lib/sectorPacks";
 
 interface ProjectMetrics {
   totalTasks: number;
@@ -378,8 +379,13 @@ const ProjectsOverview = () => {
                     <CardTitle className="line-clamp-1 font-display text-lg font-semibold text-[#181715] transition-colors group-hover:text-[#C84B31]">
                       {project.name}
                     </CardTitle>
-                    {(project.client_name || project.po_number) && (
+                    {(project.client_name || project.po_number || project.sector_pack) && (
                       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[#44403B]">
+                        {project.sector_pack && normalizeSectorPackId(project.sector_pack) !== "standard" && (
+                          <span className="rounded-[3px] border border-[#CBE1D5] bg-[#EAF3EE] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#1E5641]">
+                            {SECTOR_PACKS[normalizeSectorPackId(project.sector_pack)].shortLabel}
+                          </span>
+                        )}
                         {project.client_name && (
                           <span className="font-medium text-[#181715]">{project.client_name}</span>
                         )}

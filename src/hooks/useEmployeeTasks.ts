@@ -18,6 +18,7 @@ export interface EmployeeTask {
   project?: {
     name: string;
     location?: string | null;
+    sector_pack?: string | null;
   };
   assigned_by_user?: {
     first_name: string | null;
@@ -45,7 +46,8 @@ export const useEmployeeTasks = () => {
           *,
           projects (
             name,
-            location
+            location,
+            sector_pack
           ),
           assigned_by_user:app_users!assigned_by (
             first_name,
