@@ -154,7 +154,7 @@ const ClientSignatureDialog = ({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92vh] overflow-y-auto rounded-[6px] border-[#DDD8CE] bg-white p-0 sm:max-w-xl">
         <div className="border-b-2 border-[#C84B31] bg-[#161513] px-6 py-4 text-[#F6F4EF]">
-          <DialogHeader>
+          <DialogHeader className="pr-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E58E7A]">
                 RÉCEPTION CONTRADICTOIRE · {report.reference_code || "PV"}

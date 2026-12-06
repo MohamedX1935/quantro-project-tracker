@@ -44,6 +44,22 @@ function cleanHexNoHash(hex?: string | null): string {
   return /^[0-9A-F]{6}$/.test(clean) ? clean : 'C84B31';
 }
 
+/**
+ * Normalise les symboles hors encodage WinAnsi (Windows-1252) des polices standard jsPDF
+ * afin d'éviter tout caractère illisible (flèches Unicode, lettres grecques Ω / Δ).
+ */
+function sanitizePdfText(input?: string | null): string {
+  if (!input) return '';
+  return input
+    .replace(/→/g, '->')
+    .replace(/←/g, '<-')
+    .replace(/MΩ/g, 'MOhms')
+    .replace(/kΩ/g, 'kOhms')
+    .replace(/Ω/g, 'Ohms')
+    .replace(/ΔT/g, 'Delta T')
+    .replace(/Δ/g, 'Delta ');
+}
+
 function buildLegalIdentityLine(branding?: WhiteLabelBranding): string {
   if (!branding) return 'Quantro — Suivi de projets & opérations';
   const parts = [
@@ -321,7 +337,7 @@ export async function exportReportToPdf(
 
   const timeDisplay =
     report.arrival_time || report.departure_time
-      ? `${formatTimeSpent(report.time_spent)} (${report.arrival_time || '—'} → ${report.departure_time || '—'})`
+      ? `${formatTimeSpent(report.time_spent)} (de ${report.arrival_time || '--:--'} à ${report.departure_time || '--:--'})`
       : formatTimeSpent(report.time_spent);
 
   const deliveryDisplay =
@@ -484,19 +500,31 @@ export async function exportReportToPdf(
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
       doc.setTextColor(24, 23, 21);
-      doc.text(doc.splitTextToSize(rd.label || '—', rCols[0] - 4)[0] || '', rx + 2, y + 5);
+      doc.text(
+        doc.splitTextToSize(sanitizePdfText(rd.label) || '—', rCols[0] - 4)[0] || '',
+        rx + 2,
+        y + 5
+      );
       rx += rCols[0];
 
       doc.setFont('courier', 'normal');
       doc.setFontSize(7.6);
       doc.setTextColor(90, 86, 80);
-      doc.text(doc.splitTextToSize(rd.reference_sn || '—', rCols[1] - 4)[0] || '', rx + 2, y + 5);
+      doc.text(
+        doc.splitTextToSize(sanitizePdfText(rd.reference_sn) || '—', rCols[1] - 4)[0] || '',
+        rx + 2,
+        y + 5
+      );
       rx += rCols[1];
 
       doc.setFont('courier', 'bold');
       doc.setFontSize(7.8);
       doc.setTextColor(24, 23, 21);
-      doc.text(doc.splitTextToSize(rd.value || '—', rCols[2] - 4)[0] || '', rx + 2, y + 5);
+      doc.text(
+        doc.splitTextToSize(sanitizePdfText(rd.value) || '—', rCols[2] - 4)[0] || '',
+        rx + 2,
+        y + 5
+      );
       rx += rCols[2];
 
       doc.setFont('helvetica', 'bold');
@@ -517,10 +545,11 @@ export async function exportReportToPdf(
       if (item.checked) {
         doc.setFillColor(30, 86, 65);
         doc.roundedRect(margin, y - 3.2, 3.6, 3.6, 0.6, 0.6, 'F');
-        doc.setTextColor(255, 255, 255);
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7.5);
-        doc.text('✓', margin + 0.7, y - 0.5);
+        // Coche vectorielle nette (évite tout caractère hors WinAnsi dans Helvetica)
+        doc.setDrawColor(255, 255, 255);
+        doc.setLineWidth(0.5);
+        doc.line(margin + 0.85, y - 1.35, margin + 1.55, y - 0.65);
+        doc.line(margin + 1.55, y - 0.65, margin + 2.8, y - 2.25);
       } else {
         doc.setDrawColor(160, 154, 145);
         doc.setLineWidth(0.3);
@@ -529,7 +558,7 @@ export async function exportReportToPdf(
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
       doc.setTextColor(item.checked ? 24 : 110, item.checked ? 23 : 105, item.checked ? 21 : 99);
-      doc.text(item.label, margin + 6, y - 0.3);
+      doc.text(sanitizePdfText(item.label), margin + 6, y - 0.3);
       y += 6;
     }
     y += 4;
