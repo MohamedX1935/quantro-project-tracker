@@ -1,6 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import type { User } from '@/contexts/AuthContext';
+import {
+  clearOfflineProfile,
+  isNetworkFailure,
+  loadOfflineProfile,
+  readStoredSessionUserId,
+  saveOfflineProfile,
+} from '@/lib/offline/profileCache';
 
 const INTERNAL_EMAIL_DOMAIN = 'quantro.local';
 
@@ -83,6 +90,16 @@ export const useSupabaseAuth = () => {
           .eq('id', userId)
           .single();
 
+        if (error && isNetworkFailure(error)) {
+          // Sans réseau : profil gardé sur l'appareil si la licence hors ligne est valide.
+          const cached = loadOfflineProfile(userId);
+          if (cached) {
+            loadedUserIdRef.current = cached.id;
+            setUser(cached);
+            return;
+          }
+        }
+
         if (error || !data) {
           console.error('Profile not found for authenticated user:', error);
           loadedUserIdRef.current = null;
@@ -109,7 +126,9 @@ export const useSupabaseAuth = () => {
           sessionData.session?.user?.app_metadata?.must_change_password === true
         );
         loadedUserIdRef.current = data.id;
-        setUser(mapAppUser(data));
+        const profile = mapAppUser(data);
+        if (profile.role !== 'root') saveOfflineProfile(profile);
+        setUser(profile);
         await fetchUsers();
       } catch (err) {
         if (err instanceof AccountSuspendedError) {
@@ -129,9 +148,11 @@ export const useSupabaseAuth = () => {
   useEffect(() => {
     let mounted = true;
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    supabase.auth.getSession().then(({ data: { session }, error }) => {
       if (!mounted) return;
-      loadSessionProfile(session?.user?.id ?? null);
+      // Jeton expiré et pas de réseau : on reprend l'utilisateur stocké (profil hors ligne requis).
+      const offlineUserId = !session && isNetworkFailure(error) ? readStoredSessionUserId() : null;
+      loadSessionProfile(session?.user?.id ?? offlineUserId);
     });
 
     const {
@@ -172,6 +193,7 @@ export const useSupabaseAuth = () => {
   };
 
   const logoutUser = async (): Promise<void> => {
+    if (loadedUserIdRef.current) clearOfflineProfile(loadedUserIdRef.current);
     loadedUserIdRef.current = null;
     await supabase.auth.signOut();
     setUser(null);

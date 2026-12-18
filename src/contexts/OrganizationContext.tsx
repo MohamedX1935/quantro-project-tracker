@@ -34,6 +34,8 @@ export interface Organization {
   footer_note: string | null;
   /** souple : réserves levées par le chef de projet ; strict : visa du client requis via le lien de réception */
   reception_mode?: 'souple' | 'strict';
+  /** Option d'abonnement « hors ligne complet » (Lot 9), activée par le root uniquement */
+  offline_enabled?: boolean;
   created_at: string;
   updated_at: string;
 }
