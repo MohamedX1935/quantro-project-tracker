@@ -358,12 +358,6 @@ const ProjectDetails = () => {
         title: "Projet mis à jour",
         description: "Les informations clés du projet ont été enregistrées.",
       });
-    } else {
-      toast({
-        title: "Erreur",
-        description: "Impossible de mettre à jour le projet.",
-        variant: "destructive",
-      });
     }
   };
 

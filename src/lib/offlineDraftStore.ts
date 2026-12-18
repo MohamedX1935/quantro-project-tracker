@@ -41,8 +41,14 @@ export interface StoredOfflineReportDraft {
 }
 
 const DB_NAME = 'quantro_offline_db';
-const DB_VERSION = 1;
-const STORE_NAME = 'report_drafts';
+const DB_VERSION = 2;
+const LEGACY_STORE = 'report_drafts';
+// Brouillons rangés par compte : deux personnes sur le même appareil ne voient pas leurs brouillons
+const STORE_NAME = 'report_drafts_by_owner';
+// Propriétaire inconnu (brouillons créés avant la version 2) : réclamés par le premier compte qui les ouvre
+const UNKNOWN_OWNER = '';
+
+type OwnedDraft = StoredOfflineReportDraft & { ownerId: string };
 
 function openOfflineDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -54,8 +60,23 @@ function openOfflineDb(): Promise<IDBDatabase> {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
+      const tx = req.transaction;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, { keyPath: 'taskId' });
+        const store = db.createObjectStore(STORE_NAME, { keyPath: ['ownerId', 'taskId'] });
+        store.createIndex('ownerId', 'ownerId', { unique: false });
+      }
+      if (tx && db.objectStoreNames.contains(LEGACY_STORE)) {
+        const legacy = tx.objectStore(LEGACY_STORE);
+        const target = tx.objectStore(STORE_NAME);
+        legacy.openCursor().onsuccess = (event) => {
+          const cursor = (event.target as IDBRequest<IDBCursorWithValue | null>).result;
+          if (!cursor) {
+            db.deleteObjectStore(LEGACY_STORE);
+            return;
+          }
+          target.put({ ...(cursor.value as StoredOfflineReportDraft), ownerId: UNKNOWN_OWNER });
+          cursor.continue();
+        };
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -63,14 +84,33 @@ function openOfflineDb(): Promise<IDBDatabase> {
   });
 }
 
-export async function saveOfflineDraft(draft: StoredOfflineReportDraft): Promise<void> {
+function runTx<T>(
+  db: IDBDatabase,
+  mode: IDBTransactionMode,
+  fn: (store: IDBObjectStore) => IDBRequest<T> | void
+): Promise<T | undefined> {
+  return new Promise<T | undefined>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, mode);
+    const req = fn(tx.objectStore(STORE_NAME));
+    let result: T | undefined;
+    if (req) req.onsuccess = () => (result = req.result);
+    tx.oncomplete = () => resolve(result);
+    tx.onerror = () => reject(tx.error ?? new Error('Erreur IndexedDB'));
+  });
+}
+
+const stripOwner = ({ ownerId: _ownerId, ...draft }: OwnedDraft): StoredOfflineReportDraft => draft;
+
+export async function saveOfflineDraft(
+  ownerId: string,
+  draft: StoredOfflineReportDraft
+): Promise<void> {
+  if (!ownerId) throw new Error('Compte inconnu : brouillon non enregistré');
   const db = await openOfflineDb();
   try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(draft);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error('Échec sauvegarde hors-ligne'));
+    await runTx(db, 'readwrite', (store) => {
+      store.put({ ...draft, ownerId } satisfies OwnedDraft);
+      store.delete([UNKNOWN_OWNER, draft.taskId]);
     });
   } finally {
     db.close();
@@ -78,18 +118,19 @@ export async function saveOfflineDraft(draft: StoredOfflineReportDraft): Promise
 }
 
 export async function loadOfflineDraft(
+  ownerId: string,
   taskId: string
 ): Promise<StoredOfflineReportDraft | null> {
-  if (!taskId) return null;
+  if (!taskId || !ownerId) return null;
   try {
     const db = await openOfflineDb();
     try {
-      return await new Promise<StoredOfflineReportDraft | null>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readonly');
-        const req = tx.objectStore(STORE_NAME).get(taskId);
-        req.onsuccess = () => resolve((req.result as StoredOfflineReportDraft) || null);
-        req.onerror = () => reject(req.error);
-      });
+      const own = await runTx<OwnedDraft>(db, 'readonly', (store) => store.get([ownerId, taskId]));
+      if (own) return stripOwner(own);
+      const legacy = await runTx<OwnedDraft>(db, 'readonly', (store) =>
+        store.get([UNKNOWN_OWNER, taskId])
+      );
+      return legacy ? stripOwner(legacy) : null;
     } finally {
       db.close();
     }
@@ -98,16 +139,14 @@ export async function loadOfflineDraft(
   }
 }
 
-export async function deleteOfflineDraft(taskId: string): Promise<void> {
-  if (!taskId) return;
+export async function deleteOfflineDraft(ownerId: string, taskId: string): Promise<void> {
+  if (!taskId || !ownerId) return;
   try {
     const db = await openOfflineDb();
     try {
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        tx.objectStore(STORE_NAME).delete(taskId);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+      await runTx(db, 'readwrite', (store) => {
+        store.delete([ownerId, taskId]);
+        store.delete([UNKNOWN_OWNER, taskId]);
       });
     } finally {
       db.close();
@@ -117,20 +156,28 @@ export async function deleteOfflineDraft(taskId: string): Promise<void> {
   }
 }
 
-export async function listOfflineDraftTaskIds(): Promise<string[]> {
+/** Tâches ayant un brouillon non envoyé pour ce compte (y compris les brouillons hérités sans propriétaire). */
+export async function listOfflineDraftTaskIds(ownerId: string): Promise<string[]> {
+  if (!ownerId) return [];
   try {
     const db = await openOfflineDb();
     try {
-      return await new Promise<string[]>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readonly');
-        const req = tx.objectStore(STORE_NAME).getAllKeys();
-        req.onsuccess = () => resolve((req.result || []).map((k) => String(k)));
-        req.onerror = () => reject(req.error);
-      });
+      const keys = await runTx<IDBValidKey[]>(db, 'readonly', (store) => store.getAllKeys());
+      return (keys ?? [])
+        .map((k) => k as [string, string])
+        .filter(([owner]) => owner === ownerId || owner === UNKNOWN_OWNER)
+        .map(([, taskId]) => taskId);
     } finally {
       db.close();
     }
   } catch {
     return [];
   }
+}
+
+/** Supprime de l'appareil tous les brouillons de ce compte (déconnexion sur un appareil partagé). */
+export async function purgeOfflineDrafts(ownerId: string): Promise<void> {
+  if (!ownerId) return;
+  const taskIds = await listOfflineDraftTaskIds(ownerId);
+  await Promise.all(taskIds.map((taskId) => deleteOfflineDraft(ownerId, taskId)));
 }
