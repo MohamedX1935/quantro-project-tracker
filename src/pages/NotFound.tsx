@@ -1,14 +1,11 @@
 import { useLocation, Link } from "react-router-dom";
-import { useEffect } from "react";
+import { usePageTitle } from "@/hooks/usePageTitle";
 import { ArrowLeft } from "lucide-react";
 import { QuantroBrand } from "@/components/QuantroMark";
 
 const NotFound = () => {
   const location = useLocation();
-
-  useEffect(() => {
-    console.error("404 Error: User attempted to access non-existent route:", location.pathname);
-  }, [location.pathname]);
+  usePageTitle("Page introuvable");
 
   return (
     <div className="paper-grid flex min-h-screen flex-col items-center justify-center bg-[#F6F4EF] px-6 text-center">
@@ -28,7 +25,7 @@ const NotFound = () => {
           className="mt-6 inline-flex items-center gap-2 rounded-[5px] bg-[#181715] px-4 py-2.5 text-sm font-medium text-[#F6F4EF] transition-colors hover:bg-[#C84B31]"
         >
           <ArrowLeft className="h-4 w-4" />
-          Retour au tableau de bord
+          Retour à l’accueil
         </Link>
       </div>
     </div>

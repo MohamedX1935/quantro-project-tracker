@@ -1,3 +1,5 @@
+import { usePageTitle } from "@/hooks/usePageTitle";
+import { LegalLinks } from "@/pages/legal/LegalLinks";
 import React, { useState } from 'react';
 import { ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -9,6 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { AccountSuspendedError } from '@/hooks/useSupabaseAuth';
 
 const LoginPage = () => {
+  usePageTitle("Connexion");
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -173,9 +176,9 @@ const LoginPage = () => {
           </form>
         </div>
 
-        <div className="flex items-center justify-between border-t border-[#E3DFD7] pt-4 text-xs text-[#8E8982]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E3DFD7] pt-4 text-xs text-[#8E8982]">
           <span>Quantro · Gestion de projets</span>
-          <span className="font-mono text-[11px]">TLS / RLS</span>
+          <LegalLinks />
         </div>
       </div>
     </div>

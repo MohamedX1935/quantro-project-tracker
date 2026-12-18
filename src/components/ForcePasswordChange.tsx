@@ -1,3 +1,4 @@
+import { usePageTitle } from "@/hooks/usePageTitle";
 import { useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -9,6 +10,7 @@ import { passwordProblem, PASSWORD_MIN_LENGTH } from '@/lib/validators';
 /** Écran bloquant affiché tant qu'un mot de passe temporaire n'a pas été remplacé. */
 export const ForcePasswordChange = () => {
   const { completePasswordChange, logout } = useAuth();
+  usePageTitle("Nouveau mot de passe");
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);

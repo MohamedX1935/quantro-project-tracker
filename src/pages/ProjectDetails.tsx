@@ -1,3 +1,4 @@
+import { usePageTitle } from "@/hooks/usePageTitle";
 import { errorMessage } from "@/lib/dbErrors";
 import { ICE_ERROR_MESSAGE, isValidIce, normalizeIce } from "@/lib/validators";
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
@@ -109,6 +110,7 @@ const ProjectDetails = () => {
   const fromParam = searchParams.get('from');
 
   const project = projects.find(p => p.id === projectId);
+  usePageTitle(project?.name ?? "Projet");
   const canManage = Boolean(
     user && project && (user.role === 'root' || project.created_by === user.id)
   );

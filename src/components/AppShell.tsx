@@ -1,3 +1,5 @@
+import { usePageTitle } from "@/hooks/usePageTitle";
+import { LegalLinks } from "@/pages/legal/LegalLinks";
 import React, { useEffect, useState, ReactNode } from 'react';
 import { LogOut, Menu, X, Building2, WifiOff } from 'lucide-react';
 import { QuantroBrand } from '@/components/QuantroMark';
@@ -40,6 +42,7 @@ export const AppShell = ({
   headerActions,
   children,
 }: AppShellProps) => {
+  usePageTitle(pageTitle);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -190,6 +193,7 @@ export const AppShell = ({
 
       {/* Account footer */}
       <div className="border-t border-[#262421] p-4">
+        <LegalLinks tone="dark" className="mb-3" />
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[5px] border border-[#34312C] bg-[#24221F] font-mono text-xs font-semibold text-[#F6F4EF]">
             {initials}
