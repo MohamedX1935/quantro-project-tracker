@@ -1,3 +1,4 @@
+import { reportFileProblem } from "@/lib/validators";
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -348,6 +349,11 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    const fileProblem = reportFileProblem(file);
+    if (fileProblem) {
+      toast({ title: "Fichier refusé", description: fileProblem, variant: "destructive" });
+      return;
+    }
 
     setIsUploadingStamp(true);
     try {

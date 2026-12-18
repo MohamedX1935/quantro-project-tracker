@@ -1,3 +1,4 @@
+import { reportFileProblem } from "@/lib/validators";
 import { useEffect, useRef, useState } from "react";
 import {
   Dialog,
@@ -139,7 +140,12 @@ const LiftReservesDialog = ({
               className="hidden"
               onChange={(e) => {
                 const picked = e.target.files?.[0] ?? null;
-                if (picked) setFile(picked);
+                const problem = picked ? reportFileProblem(picked) : null;
+                if (problem) {
+                  toast({ title: "Fichier refusé", description: problem, variant: "destructive" });
+                } else if (picked) {
+                  setFile(picked);
+                }
                 e.target.value = "";
               }}
             />

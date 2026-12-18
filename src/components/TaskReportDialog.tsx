@@ -1,3 +1,4 @@
+import { reportFileProblem } from "@/lib/validators";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -482,7 +483,16 @@ const TaskReportDialog = ({
   ]);
 
   const addFiles = (filesList: FileList | File[]) => {
-    const incoming = Array.from(filesList).map<PendingFile>((file) => ({
+    const accepted: File[] = [];
+    for (const file of Array.from(filesList)) {
+      const problem = reportFileProblem(file);
+      if (problem) {
+        toast({ title: "Fichier refusé", description: problem, variant: "destructive" });
+      } else {
+        accepted.push(file);
+      }
+    }
+    const incoming = accepted.map<PendingFile>((file) => ({
       id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       file,
       previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : null,

@@ -78,12 +78,17 @@ interface OrganizationContextType {
     };
     firstAdmin?: {
       username: string;
-      password: string;
+      password?: string;
       email?: string;
       firstName?: string;
       lastName?: string;
     };
-  }) => Promise<{ success: boolean; organization?: Organization; error?: string }>;
+  }) => Promise<{
+    success: boolean;
+    organization?: Organization;
+    temporaryPassword?: string | null;
+    error?: string;
+  }>;
   refreshOrganizations: () => Promise<void>;
 }
 
@@ -222,9 +227,18 @@ export const OrganizationProvider = ({ children }: { children: ReactNode }) => {
       });
 
       if (error || data?.error) {
+        let message: string | undefined = data?.error;
+        const ctx = (error as { context?: Response } | null)?.context;
+        if (!message && ctx && typeof ctx.json === 'function') {
+          try {
+            message = (await ctx.json())?.error;
+          } catch {
+            /* corps illisible */
+          }
+        }
         return {
           success: false,
-          error: data?.error || error?.message || 'Erreur lors de la création de l’entreprise',
+          error: message || error?.message || 'Erreur lors de la création de l’entreprise',
         };
       }
 
@@ -235,6 +249,7 @@ export const OrganizationProvider = ({ children }: { children: ReactNode }) => {
       return {
         success: true,
         organization: data?.organization as Organization | undefined,
+        temporaryPassword: data?.temporaryPassword ?? null,
       };
     } catch (err: any) {
       return { success: false, error: err?.message || 'Erreur réseau' };

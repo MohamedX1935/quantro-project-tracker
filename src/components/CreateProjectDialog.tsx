@@ -1,3 +1,4 @@
+import { ICE_ERROR_MESSAGE, isValidIce, normalizeIce } from "@/lib/validators";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -76,6 +77,10 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
   };
 
   const handleCreateProject = async () => {
+    if (!isValidIce(clientIce)) {
+      toast({ title: "ICE client invalide", description: ICE_ERROR_MESSAGE, variant: "destructive" });
+      return;
+    }
     if (!projectName || !description || !deadline) {
       toast({
         title: "Champs manquants",
@@ -100,7 +105,7 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
       priority,
       location,
       client_name: clientName,
-      client_ice: clientIce,
+      client_ice: normalizeIce(clientIce) ?? "",
       po_number: poNumber,
       sector_pack: sectorPack,
       generatePackTasks: shouldGenerateTasks,

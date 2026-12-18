@@ -38,10 +38,13 @@ const mapAppUser = (row: {
   createdAt: row.created_at,
 });
 
+type AdminResponse = { error?: string; temporaryPassword?: string | null; success?: boolean };
+
 export const useSupabaseAuth = () => {
   const [user, setUser] = useState<User | null>(null);
   const [allUsers, setAllUsers] = useState<User[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [mustChangePassword, setMustChangePassword] = useState(false);
   const loadedUserIdRef = useRef<string | null>(null);
 
   const fetchUsers = useCallback(async () => {
@@ -101,6 +104,10 @@ export const useSupabaseAuth = () => {
           }
         }
 
+        const { data: sessionData } = await supabase.auth.getSession();
+        setMustChangePassword(
+          sessionData.session?.user?.app_metadata?.must_change_password === true
+        );
         loadedUserIdRef.current = data.id;
         setUser(mapAppUser(data));
         await fetchUsers();
@@ -169,50 +176,86 @@ export const useSupabaseAuth = () => {
     await supabase.auth.signOut();
     setUser(null);
     setAllUsers([]);
+    setMustChangePassword(false);
+  };
+
+  /** Appelle la fonction admin-users et remonte un message lisible, y compris pour les réponses non 2xx. */
+  const invokeAdmin = async (
+    body: Record<string, unknown>
+  ): Promise<{ data: AdminResponse | null; error?: string }> => {
+    try {
+      const { data, error } = await supabase.functions.invoke<AdminResponse>('admin-users', { body });
+      if (error || data?.error) {
+        let message: string | undefined = data?.error;
+        const ctx = (error as { context?: Response } | null)?.context;
+        if (!message && ctx && typeof ctx.json === 'function') {
+          try {
+            message = (await ctx.json())?.error;
+          } catch {
+            /* corps illisible */
+          }
+        }
+        return { data: null, error: message || error?.message || 'Action impossible' };
+      }
+      return { data };
+    } catch (err) {
+      return { data: null, error: err instanceof Error ? err.message : 'Erreur réseau' };
+    }
   };
 
   const createUserDetailed = async (userData: {
     username: string;
-    password: string;
+    password?: string;
     role: 'admin' | 'employee';
     email?: string;
     firstName?: string;
     lastName?: string;
     specialty?: string;
     organizationId?: string;
-  }): Promise<{ success: boolean; error?: string }> => {
-    try {
-      const { data, error } = await supabase.functions.invoke('admin-users', {
-        body: {
-          action: 'create',
-          username: userData.username.trim(),
-          password: userData.password,
-          role: userData.role,
-          email: userData.email?.trim() || undefined,
-          firstName: userData.firstName?.trim() || undefined,
-          lastName: userData.lastName?.trim() || undefined,
-          specialty: userData.specialty?.trim() || undefined,
-          organizationId: userData.organizationId || undefined,
-        },
-      });
-
-      if (error || data?.error) {
-        const msg = data?.error || error?.message || 'Impossible de créer cet utilisateur';
-        console.error('Error creating user:', msg);
-        return { success: false, error: msg };
-      }
-
-      await fetchUsers();
-      return { success: true };
-    } catch (err: any) {
-      console.error('Error creating user:', err);
-      return { success: false, error: err?.message || 'Erreur réseau' };
+  }): Promise<{ success: boolean; error?: string; temporaryPassword?: string | null }> => {
+    const { data, error } = await invokeAdmin({
+      action: 'create',
+      username: userData.username.trim(),
+      password: userData.password || undefined,
+      role: userData.role,
+      email: userData.email?.trim() || undefined,
+      firstName: userData.firstName?.trim() || undefined,
+      lastName: userData.lastName?.trim() || undefined,
+      specialty: userData.specialty?.trim() || undefined,
+      organizationId: userData.organizationId || undefined,
+    });
+    if (error) {
+      console.error('Error creating user:', error);
+      return { success: false, error };
     }
+    await fetchUsers();
+    return { success: true, temporaryPassword: data?.temporaryPassword ?? null };
+  };
+
+  const resetUserPassword = async (
+    userId: string
+  ): Promise<{ success: boolean; error?: string; temporaryPassword?: string }> => {
+    const { data, error } = await invokeAdmin({ action: 'reset_password', userId });
+    if (error) return { success: false, error };
+    return { success: true, temporaryPassword: data?.temporaryPassword };
+  };
+
+  /** Changement de mot de passe imposé après un mot de passe temporaire. */
+  const completePasswordChange = async (
+    newPassword: string
+  ): Promise<{ success: boolean; error?: string }> => {
+    const { error: updateError } = await supabase.auth.updateUser({ password: newPassword });
+    if (updateError) return { success: false, error: updateError.message };
+    const { error } = await invokeAdmin({ action: 'password_changed' });
+    if (error) return { success: false, error };
+    await supabase.auth.refreshSession();
+    setMustChangePassword(false);
+    return { success: true };
   };
 
   const createUser = async (userData: {
     username: string;
-    password: string;
+    password?: string;
     role: 'admin' | 'employee';
     email?: string;
     firstName?: string;
@@ -228,38 +271,18 @@ export const useSupabaseAuth = () => {
     userId: string,
     transferToUserId?: string
   ): Promise<{ success: boolean; error?: string }> => {
-    try {
-      const { data, error } = await supabase.functions.invoke('admin-users', {
-        body: {
-          action: 'delete',
-          userId,
-          ...(transferToUserId ? { transferToUserId } : {}),
-        },
-      });
-
-      if (error || data?.error) {
-        let message: string | undefined = data?.error;
-        // Les réponses non 2xx arrivent dans error.context (FunctionsHttpError)
-        const ctx = (error as { context?: Response } | null)?.context;
-        if (!message && ctx && typeof ctx.json === 'function') {
-          try {
-            message = (await ctx.json())?.error;
-          } catch {
-            /* corps illisible */
-          }
-        }
-        console.error('Error deleting user:', message ?? error);
-        return { success: false, error: message };
-      }
-
-      await fetchUsers();
-      return { success: true };
-    } catch (err) {
-      console.error('Error deleting user:', err);
-      return { success: false };
+    const { error } = await invokeAdmin({
+      action: 'delete',
+      userId,
+      ...(transferToUserId ? { transferToUserId } : {}),
+    });
+    if (error) {
+      console.error('Error deleting user:', error);
+      return { success: false, error };
     }
+    await fetchUsers();
+    return { success: true };
   };
-
 
   return {
     user,
@@ -270,6 +293,9 @@ export const useSupabaseAuth = () => {
     createUser,
     createUserDetailed,
     deleteUser,
+    resetUserPassword,
+    completePasswordChange,
+    mustChangePassword,
     refreshUsers: fetchUsers,
   };
 };
