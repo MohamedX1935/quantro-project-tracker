@@ -22,17 +22,18 @@ import { useAdminStats } from "@/hooks/useAdminStats";
 import { AppShell, type NavItem } from "@/components/AppShell";
 
 import { SectionFallback } from "@/components/SectionFallback";
+import { importWithReload } from "@/lib/pwa";
 
 // Chaque onglet est chargé à la demande : le premier affichage ne télécharge que l'écran utile.
-const ProjectsOverview = lazy(() => import("@/components/ProjectsOverview"));
-const TeamDashboard = lazy(() => import("@/components/TeamDashboard"));
-const UserManagement = lazy(() => import("@/components/UserManagement"));
-const ExtensionRequestsManager = lazy(() => import("@/components/ExtensionRequestsManager"));
-const TaskReportsViewer = lazy(() => import("@/components/TaskReportsViewer"));
-const EmployeeTasks = lazy(() => import("@/components/EmployeeTasks"));
-const WeeklyPlanning = lazy(() => import("@/components/WeeklyPlanning"));
-const OrganizationSettings = lazy(() => import("@/components/OrganizationSettings"));
-const OrganizationsManager = lazy(() => import("@/components/OrganizationsManager"));
+const ProjectsOverview = lazy(importWithReload(() => import("@/components/ProjectsOverview")));
+const TeamDashboard = lazy(importWithReload(() => import("@/components/TeamDashboard")));
+const UserManagement = lazy(importWithReload(() => import("@/components/UserManagement")));
+const ExtensionRequestsManager = lazy(importWithReload(() => import("@/components/ExtensionRequestsManager")));
+const TaskReportsViewer = lazy(importWithReload(() => import("@/components/TaskReportsViewer")));
+const EmployeeTasks = lazy(importWithReload(() => import("@/components/EmployeeTasks")));
+const WeeklyPlanning = lazy(importWithReload(() => import("@/components/WeeklyPlanning")));
+const OrganizationSettings = lazy(importWithReload(() => import("@/components/OrganizationSettings")));
+const OrganizationsManager = lazy(importWithReload(() => import("@/components/OrganizationsManager")));
 
 const SECTION_META: Record<string, { title: string; subtitle: string }> = {
   dashboard: {

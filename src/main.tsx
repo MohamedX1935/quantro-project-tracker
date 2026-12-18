@@ -8,15 +8,12 @@ import '@fontsource/ibm-plex-mono/500.css';
 import '@fontsource/ibm-plex-mono/600.css';
 import './index.css';
 import { initMonitoring } from './lib/monitoring';
+import { registerServiceWorker } from './lib/pwa';
 
 void initMonitoring();
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch((err) => {
-      console.warn('Service Worker non enregistré:', err);
-    });
-  });
+if (import.meta.env.PROD) {
+  registerServiceWorker();
 }
 
 createRoot(document.getElementById('root')!).render(<App />);
