@@ -5,6 +5,15 @@ Chronological trace of all engineering sessions, deployments, migrations, and ha
 
 ---
 
+## 2026-12-18 — Audit PageSpeed / SEO et corrections d'accessibilité (site privé)
+- **Scope**: Audit PageSpeed Insights + Lighthouse 13 (rapport : Claude Doc « Quantro — Audit SEO et PageSpeed »). Décision du propriétaire : **le site reste privé** (robots.txt `Disallow: /` et `noindex` conservés, SEO 63 voulu). Corrections : contrastes de la page de connexion (`#C84B31` → `#B0422A` sur petit texte, `#7C7770` → `#8E8982` sur fond obsidienne, `#8E8982` → `#6E6963` en pied de page), zone `<main>` sur la connexion et sur `/reception` (chargement et erreur ; `role="alert"` déplacé sur un `div` car il masquait le repère `main`), Radix retiré des `manualChunks` (−17 Kio gzip chargés au premier affichage).
+- **Key files**: `src/components/LoginPage.tsx`, `src/pages/ReceptionPage.tsx`, `vite.config.ts`.
+- **DB migrations / Edge Functions**: aucune.
+- **Checks**: `npm run lint`, `npm run typecheck`, `npx vitest run` (40/40), `npm run build`, Lighthouse local : connexion accessibilité 94 → 100 (mobile et ordinateur), `/reception` 98 → 100, performance 98–100.
+- **Next step**: mesurer les écrans connectés (tableau de bord, projets, planning) avec Lighthouse dans un navigateur connecté.
+
+---
+
 ## 2026-12-18 — Interface moins « générée par IA » (micro-interactions, squelettes, contact client)
 - **Scope**: Application de 3 reels Instagram et d'un diaporama envoyés par le propriétaire : onglets à indicateur glissant, interrupteur « squash & stretch », menus qui s'ouvrent depuis leur déclencheur (`transform-origin` Radix), squelettes de chargement à reflet (avec délai anti-clignotement), bouton qui se transforme (envoi → chargement → validé), « maintenir pour supprimer » sur les suppressions irréversibles (compte, projet, tâche), retour tactile `active:scale` sur les boutons, `prefers-reduced-motion` respecté, ellipse typographique « … » dans les libellés. Page de réception client : boutons « Appeler » et « WhatsApp » (`tel:` / `wa.me`, gratuits) fixés en bas sur mobile.
 - **Key files**: `src/index.css`, `src/components/ui/{tabs,switch,skeleton,button,dropdown-menu,popover,select,hover-card,context-menu,tooltip}.tsx`, `src/components/{LoadingSkeleton,MorphButton,HoldToConfirmButton,ConfirmDialog}.tsx`, `src/pages/ReceptionPage.tsx`, `src/lib/reception.ts` (`buildContactLinks`).
