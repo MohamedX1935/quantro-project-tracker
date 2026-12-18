@@ -55,6 +55,7 @@ const OrganizationSettings = () => {
     phone: "",
     contact_email: "",
     footer_note: "",
+    reception_mode: "souple" as "souple" | "strict",
   });
 
   const [isSaving, setIsSaving] = useState(false);
@@ -75,6 +76,7 @@ const OrganizationSettings = () => {
       phone: organization.phone || "",
       contact_email: organization.contact_email || "",
       footer_note: organization.footer_note || "",
+      reception_mode: organization.reception_mode ?? "souple",
     });
   }, [organization]);
 
@@ -177,6 +179,7 @@ const OrganizationSettings = () => {
       phone: form.phone.trim() || null,
       contact_email: form.contact_email.trim() || null,
       footer_note: form.footer_note.trim() || null,
+      reception_mode: form.reception_mode,
     });
     setIsSaving(false);
 
@@ -635,6 +638,36 @@ const OrganizationSettings = () => {
                     className="rounded-[5px] border-[#D6D1C7] text-xs"
                   />
                 </div>
+
+                <fieldset className="space-y-1.5 sm:col-span-2">
+                  <legend className="text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+                    Levée des réserves
+                  </legend>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="radio"
+                      name="reception_mode"
+                      className="mt-1"
+                      checked={form.reception_mode === "souple"}
+                      onChange={() => setForm((prev) => ({ ...prev, reception_mode: "souple" }))}
+                    />
+                    <span>
+                      <strong>Souple</strong> : les réserves sont levées dès que le chef de projet enregistre la correction.
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="radio"
+                      name="reception_mode"
+                      className="mt-1"
+                      checked={form.reception_mode === "strict"}
+                      onChange={() => setForm((prev) => ({ ...prev, reception_mode: "strict" }))}
+                    />
+                    <span>
+                      <strong>Strict</strong> : la correction reste « en attente visa client » jusqu’à la confirmation du client via son lien de réception.
+                    </span>
+                  </label>
+                </fieldset>
               </div>
 
               <div className="flex justify-end border-t border-[#EFECE6] pt-4">

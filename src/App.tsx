@@ -13,6 +13,7 @@ const Index = lazy(() => import("./pages/Index"));
 const ProjectDetails = lazy(() => import("./pages/ProjectDetails"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const LegalPage = lazy(() => import("./pages/legal/LegalPage"));
+const ReceptionPage = lazy(() => import("./pages/ReceptionPage"));
 import LoginPage from "./components/LoginPage";
 import { ForcePasswordChange } from "./components/ForcePasswordChange";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
@@ -65,6 +66,8 @@ const AppContent = () => (
         <Route path="/mentions-legales" element={<LegalPage slug="mentions-legales" />} />
         <Route path="/confidentialite" element={<LegalPage slug="confidentialite" />} />
         <Route path="/cgu" element={<LegalPage slug="cgu" />} />
+        {/* Lien de réception envoyé au client (sans compte) */}
+        <Route path="/reception/:token" element={<ReceptionPage />} />
         <Route path="*" element={<PrivateApp />} />
       </Routes>
     </Suspense>

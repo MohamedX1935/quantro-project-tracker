@@ -14,6 +14,7 @@ import {
 } from '@/lib/reportFormatters';
 import { sha256OfBlob } from '@/lib/probativeUtils';
 import { describeDbError, reportDbError } from '@/lib/dbErrors';
+import type { ClientReception } from '@/lib/reception';
 import {
   parseTechnicalReadings,
   type TechnicalReadingItem,
@@ -101,6 +102,8 @@ export interface TaskReport {
     last_name: string | null;
     username: string;
   } | null;
+  /** Réponses du client aux liens de réception (chef de projet uniquement) */
+  client_receptions?: ClientReception[];
 }
 
 export interface CreateReportInput {
@@ -324,6 +327,21 @@ export const useTaskReports = () => {
             : null,
         };
       });
+
+      // Réponses des clients aux liens de réception (visibles du chef de projet seulement, via RLS)
+      const reportIds = transformed.map((r) => r.id);
+      if (reportIds.length > 0 && userRole !== 'employee') {
+        const { data: receptions } = await supabase
+          .from('client_receptions')
+          .select('id, report_id, purpose, decision, signer_name, signer_role, signer_email, comment, report_integrity_sha256, received_at')
+          .in('report_id', reportIds)
+          .order('received_at', { ascending: false });
+        const byReport = new Map<string, ClientReception[]>();
+        for (const rec of (receptions ?? []) as ClientReception[]) {
+          byReport.set(rec.report_id, [...(byReport.get(rec.report_id) ?? []), rec]);
+        }
+        for (const r of transformed) r.client_receptions = byReport.get(r.id) ?? [];
+      }
 
       setReports(transformed);
     } catch (err) {
