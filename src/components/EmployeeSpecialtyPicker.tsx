@@ -152,7 +152,7 @@ export const EmployeeSpecialtyPicker = ({
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Rechercher par nom ou spécialité..."
+            placeholder="Rechercher par nom ou spécialité…"
             className="h-9 rounded-[5px] border-[#D6D1C7] bg-white pl-9 text-xs text-[#181715]"
           />
         </div>
@@ -205,7 +205,7 @@ export const EmployeeSpecialtyPicker = ({
       >
         {isLoading && employees.length > 0 && (
           <div className="font-mono text-[11px] text-[#8E8982]">
-            Mise à jour des disponibilités...
+            Mise à jour des disponibilités…
           </div>
         )}
 

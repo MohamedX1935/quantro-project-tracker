@@ -288,7 +288,7 @@ const TeamDashboard = () => {
                     value={editingSpecialtyValue}
                     onChange={(e) => setEditingSpecialtyValue(e.target.value)}
                     list="team-specialties-list"
-                    placeholder="Spécialité..."
+                    placeholder="Spécialité…"
                     className="h-7 rounded-[4px] border-[#D6D1C7] bg-white px-2 text-xs"
                     disabled={isUpdatingSpecialty}
                   />
@@ -523,7 +523,7 @@ const TeamDashboard = () => {
         <div className="relative w-full max-w-md flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8E8982]" />
           <Input
-            placeholder="Rechercher par nom, email ou spécialité..."
+            placeholder="Rechercher par nom, email ou spécialité…"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="h-10 rounded-[5px] border-[#D6D1C7] bg-white pl-10 text-sm text-[#181715] placeholder:text-[#9A948C]"

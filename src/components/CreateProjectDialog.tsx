@@ -236,7 +236,7 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
                 id="description"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Décrivez le périmètre et les livrables..."
+                placeholder="Décrivez le périmètre et les livrables…"
                 rows={3}
                 className="rounded-[5px] border-[#D6D1C7]"
               />
@@ -319,7 +319,7 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
                   <Input
                     value={clientIce}
                     onChange={(e) => setClientIce(e.target.value)}
-                    placeholder="0015..."
+                    placeholder="0015…"
                     className="h-9 rounded-[5px] border-[#D6D1C7] bg-white font-mono text-xs"
                   />
                 </div>
@@ -388,7 +388,7 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
             disabled={isCreating}
             className="rounded-[5px] bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]"
           >
-            {isCreating ? "Création..." : "Créer le projet"}
+            {isCreating ? "Création…" : "Créer le projet"}
           </Button>
         </DialogFooter>
       </DialogContent>

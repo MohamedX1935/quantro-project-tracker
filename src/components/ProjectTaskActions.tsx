@@ -337,6 +337,7 @@ const ProjectTaskActions = ({
         description={`Vous êtes sur le point de supprimer définitivement la tâche « ${task.title} ». Cette action est irréversible.`}
         confirmLabel="Supprimer la tâche"
         variant="destructive"
+        holdToConfirm
         isLoading={isDeleting}
         onConfirm={handleConfirmDeleteTask}
       />
@@ -556,7 +557,7 @@ const ProjectTaskActions = ({
                       <Textarea
                         value={revisionComment}
                         onChange={(e) => setRevisionComment(e.target.value)}
-                        placeholder="Précisez les éléments ou preuves manquantes à compléter..."
+                        placeholder="Précisez les éléments ou preuves manquantes à compléter…"
                         rows={2}
                         className="rounded-[5px] border-[#D6D1C7] bg-white text-xs"
                       />

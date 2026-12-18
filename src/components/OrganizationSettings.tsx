@@ -21,6 +21,7 @@ import {
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "@/hooks/use-toast";
+import { MorphButton } from "@/components/MorphButton";
 
 const BRAND_SWATCHES = [
   { label: "Terracotta Quantro", hex: "#C84B31" },
@@ -59,6 +60,7 @@ const OrganizationSettings = () => {
   });
 
   const [isSaving, setIsSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const [isGeneratingSample, setIsGeneratingSample] = useState(false);
 
@@ -184,6 +186,8 @@ const OrganizationSettings = () => {
     setIsSaving(false);
 
     if (ok) {
+      setJustSaved(true);
+      window.setTimeout(() => setJustSaved(false), 1400);
       toast({
         title: "Marque blanche mise à jour",
         description: "Vos coordonnées fiscales et visuelles sont actives sur tous les nouveaux exports.",
@@ -671,18 +675,16 @@ const OrganizationSettings = () => {
               </div>
 
               <div className="flex justify-end border-t border-[#EFECE6] pt-4">
-                <Button
+                <MorphButton
                   type="submit"
-                  disabled={isSaving}
+                  state={isSaving ? "loading" : justSaved ? "success" : "idle"}
+                  loadingLabel="Enregistrement…"
+                  successLabel="Marque blanche enregistrée"
+                  idleIcon={<Check className="h-3.5 w-3.5" />}
                   className="rounded-[5px] bg-[#181715] px-5 text-xs font-medium text-[#F6F4EF] hover:bg-[#C84B31]"
                 >
-                  {isSaving ? (
-                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Check className="mr-1.5 h-3.5 w-3.5" />
-                  )}
                   Enregistrer la marque blanche
-                </Button>
+                </MorphButton>
               </div>
             </CardContent>
           </Card>
