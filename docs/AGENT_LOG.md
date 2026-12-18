@@ -5,6 +5,15 @@ Chronological trace of all engineering sessions, deployments, migrations, and ha
 
 ---
 
+## 2026-12-18 — Audit PageSpeed / SEO et corrections d'accessibilité (site privé)
+- **Scope**: Audit PageSpeed Insights + Lighthouse 13 (rapport : Claude Doc « Quantro — Audit SEO et PageSpeed »). Décision du propriétaire : **le site reste privé** (robots.txt `Disallow: /` et `noindex` conservés, SEO 63 voulu). Corrections : contrastes de la page de connexion (`#C84B31` → `#B0422A` sur petit texte, `#7C7770` → `#8E8982` sur fond obsidienne, `#8E8982` → `#6E6963` en pied de page), zone `<main>` sur la connexion et sur `/reception` (chargement et erreur ; `role="alert"` déplacé sur un `div` car il masquait le repère `main`), Radix retiré des `manualChunks` (−17 Kio gzip chargés au premier affichage).
+- **Key files**: `src/components/LoginPage.tsx`, `src/pages/ReceptionPage.tsx`, `vite.config.ts`.
+- **DB migrations / Edge Functions**: aucune.
+- **Checks**: `npm run lint`, `npm run typecheck`, `npx vitest run` (40/40), `npm run build`, Lighthouse local : connexion accessibilité 94 → 100 (mobile et ordinateur), `/reception` 98 → 100, performance 98–100.
+- **Next step**: mesurer les écrans connectés (tableau de bord, projets, planning) avec Lighthouse dans un navigateur connecté.
+
+---
+
 ## 2026-12-18 — Lot 9 : hors ligne complet (PowerSync auto-hébergé, licence 14 jours)
 - **Scope**: Synchronisation hors ligne par abonnement (option `organizations.offline_enabled`, activée par le root), PowerSync Open Edition auto-hébergé sur VM gratuite, tâches terrain lisibles et modifiables sans réseau, démarrage de l'app sans réseau, licence hors ligne de 14 jours, effacement des données à la déconnexion / suspension.
 - **Key files**: `supabase/migrations/20261218000700_offline_sync.sql`, `supabase/tests/80_offline_sync.sql`, `powersync/` (service, flux, docker-compose, Caddy), `src/lib/offline/*`, `src/hooks/useEmployeeTasks.ts`, `src/hooks/useSupabaseAuth.ts`, `src/hooks/useSafeLogout.tsx`, `src/components/OfflineSyncBadge.tsx`, `src/components/OrganizationsManager.tsx`, `public/sw.js`, `vite.config.ts`, `vercel.json` (`'wasm-unsafe-eval'`), `scripts/validate-sync-config.mjs`, `scripts/powersync-test.sh`, `scripts/powersync-assert.mjs`, `scripts/offline-e2e.mjs`, `docs/HORS_LIGNE_POWERSYNC.md`.

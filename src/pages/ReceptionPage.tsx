@@ -129,15 +129,19 @@ const ReceptionPage = () => {
         </header>
 
         {!data && !loadError && (
-          <p role="status" className="py-12 text-center text-sm text-[#6E6963]">
-            Chargement du document…
-          </p>
+          <main>
+            <p role="status" className="py-12 text-center text-sm text-[#6E6963]">
+              Chargement du document…
+            </p>
+          </main>
         )}
 
         {loadError && (
-          <main role="alert" className="rounded-[6px] border border-[#E8B4A8] bg-white p-6">
-            <h1 className="font-display text-xl font-semibold">Lien indisponible</h1>
-            <p className="mt-2 text-sm text-[#6E6963]">{loadError}</p>
+          <main>
+            <div role="alert" className="rounded-[6px] border border-[#E8B4A8] bg-white p-6">
+              <h1 className="font-display text-xl font-semibold">Lien indisponible</h1>
+              <p className="mt-2 text-sm text-[#6E6963]">{loadError}</p>
+            </div>
           </main>
         )}
 

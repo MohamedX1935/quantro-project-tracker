@@ -77,7 +77,8 @@ export default defineConfig({
             return "vendor-react";
           }
           if (id.includes("@supabase")) return "vendor-supabase";
-          if (id.includes("@radix-ui")) return "vendor-radix";
+          // Radix n'est pas regroupé : chaque écran ne charge que les composants qu'il utilise
+          // (la page de connexion évitait ainsi ~27 Kio de JavaScript inutilisé).
           return undefined;
         },
       },

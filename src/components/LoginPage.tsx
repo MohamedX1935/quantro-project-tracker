@@ -65,29 +65,29 @@ const LoginPage = () => {
 
         <div className="grid grid-cols-3 gap-6 border-t border-[#262421] pt-6">
           <div>
-            <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#7C7770]">01 · Projets</p>
+            <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#8E8982]">01 · Projets</p>
             <p className="mt-1.5 text-sm text-[#D7D2CA]">Échéances, priorités et suivi par site</p>
           </div>
           <div>
-            <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#7C7770]">02 · Planning</p>
+            <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#8E8982]">02 · Planning</p>
             <p className="mt-1.5 text-sm text-[#D7D2CA]">Vues jour, semaine, mois et prolongations</p>
           </div>
           <div>
-            <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#7C7770]">03 · Rapports</p>
+            <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#8E8982]">03 · Rapports</p>
             <p className="mt-1.5 text-sm text-[#D7D2CA]">Photos intégrées, visa et exports PDF / Word</p>
           </div>
         </div>
       </div>
 
-      {/* Right Sign-In Form — Warm Paper */}
-      <div className="flex flex-col justify-between p-6 sm:p-12 lg:col-span-5">
+      {/* Right Sign-In Form — Warm Paper (zone principale pour les lecteurs d’écran) */}
+      <main className="flex flex-col justify-between p-6 sm:p-12 lg:col-span-5">
         <div className="lg:hidden">
           <QuantroBrand variant="light" subtitle="Opérations" />
         </div>
 
         <div className="mx-auto my-auto w-full max-w-[380px] py-10">
           <div className="mb-8 space-y-2">
-            <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#C84B31]">
+            <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#B0422A]">
               Accès sécurisé
             </p>
             <h2 className="font-display text-3xl font-semibold text-[#181715]">
@@ -176,11 +176,11 @@ const LoginPage = () => {
           </form>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E3DFD7] pt-4 text-xs text-[#8E8982]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E3DFD7] pt-4 text-xs text-[#6E6963]">
           <span>Quantro · Gestion de projets</span>
           <LegalLinks />
         </div>
-      </div>
+      </main>
     </div>
   );
 };
