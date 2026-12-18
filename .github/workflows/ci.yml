@@ -74,4 +74,5 @@ jobs:
         with:
           deno-version: v2.x
       - name: Vérification des types des Edge Functions
-        run: deno check supabase/functions/*/index.ts
+        # Sans node_modules : les Edge Functions résolvent leurs imports npm: comme en production
+        run: deno check --node-modules-dir=none supabase/functions/*/index.ts
