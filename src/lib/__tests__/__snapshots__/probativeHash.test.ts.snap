@@ -1,0 +1,5 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`computeReportSha256 (scellement quantro-pv-v2) > reste identique pour un PV avec horaires et relevés S/N (empreinte de référence) 1`] = `"aafb9ed0788312f2a9176c95386f83cb65d4469ca0bc81403b4e5d45aabc358a"`;
+
+exports[`computeReportSha256 (scellement quantro-pv-v2) > reste identique pour un PV sans relevés techniques (empreinte de référence) 1`] = `"95004ec28245f574ec951eba379cfd3213baf62fa5472f8841e9c292235ef58f"`;
