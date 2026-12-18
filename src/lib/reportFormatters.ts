@@ -7,6 +7,8 @@ export interface ReportAttachment {
   size?: number;
   type?: string;
   caption?: string;
+  // Empreinte SHA-256 du contenu du fichier, calculée avant l'envoi et scellée avec le PV
+  sha256?: string;
 }
 
 export interface ReportChecklistItem {
@@ -97,6 +99,7 @@ export function parseAttachments(raw: unknown): ReportAttachment[] {
       size: typeof item.size === 'number' ? item.size : undefined,
       type: typeof item.type === 'string' ? item.type : undefined,
       caption: typeof item.caption === 'string' ? item.caption : undefined,
+      ...(typeof item.sha256 === 'string' ? { sha256: item.sha256 } : {}),
     }))
     .filter((a) => a.path.length > 0);
 }

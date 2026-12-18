@@ -63,6 +63,25 @@ export function isReportSealed(
 }
 
 /**
+ * Empreinte SHA-256 (hexadécimale) du contenu binaire d'un fichier ou d'une image.
+ * Calculée avant l'envoi, elle est scellée avec le PV par la base de données.
+ */
+export async function sha256OfBlob(blob: Blob): Promise<string> {
+  const buffer =
+    typeof blob.arrayBuffer === 'function'
+      ? await blob.arrayBuffer()
+      : await new Response(blob).arrayBuffer();
+  const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+/**
+ * Empreinte historique « quantro-pv-v2 », calculée dans le navigateur.
+ * Depuis le schéma v3, le scellement est calculé par la base de données ;
+ * cette fonction reste utilisée pour vérifier les PV scellés avant cette évolution.
+ *
  * Calcule une empreinte cryptographique déterministe SHA-256 (Web Crypto API native)
  * sur les données probantes du rapport, ses pièces jointes et ses visas.
  */

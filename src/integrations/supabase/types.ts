@@ -406,6 +406,11 @@ export type Database = {
           generated_report: string | null
           id: string
           integrity_sha256: string | null
+          integrity_schema: string | null
+          client_signature_sha256: string | null
+          signature_captured_offline: boolean
+          stamped_pv_sha256: string | null
+          reserve_lift_attachment_sha256: string | null
           location: string | null
           organization_id: string
           quality_rating: string | null
@@ -453,6 +458,11 @@ export type Database = {
           generated_report?: string | null
           id?: string
           integrity_sha256?: string | null
+          integrity_schema?: string | null
+          client_signature_sha256?: string | null
+          signature_captured_offline?: boolean
+          stamped_pv_sha256?: string | null
+          reserve_lift_attachment_sha256?: string | null
           location?: string | null
           organization_id?: string
           quality_rating?: string | null
@@ -499,6 +509,11 @@ export type Database = {
           generated_report?: string | null
           id?: string
           integrity_sha256?: string | null
+          integrity_schema?: string | null
+          client_signature_sha256?: string | null
+          signature_captured_offline?: boolean
+          stamped_pv_sha256?: string | null
+          reserve_lift_attachment_sha256?: string | null
           location?: string | null
           organization_id?: string
           quality_rating?: string | null
@@ -563,6 +578,15 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      verify_report_integrity: {
+        Args: { p_report_id: string }
+        Returns: {
+          integrity_schema: string | null
+          stored_sha256: string | null
+          recomputed_sha256: string | null
+          is_intact: boolean | null
+        }[]
+      }
       get_my_account_status: {
         Args: Record<PropertyKey, never>
         Returns: {
