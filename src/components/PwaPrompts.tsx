@@ -35,6 +35,7 @@ export const UpdateBanner = () => {
 /** Bouton « Installer l'application » (Chrome/Edge desktop et Android), masqué une fois installée. */
 export const InstallAppButton = ({ className }: { className?: string }) => {
   const [available, setAvailable] = useState(canInstall());
+  // beforeinstallprompt n'existe pas dans l'application mobile : rien à afficher
   useEffect(() => onInstallChange(() => setAvailable(canInstall())), []);
   if (!available) return null;
   return (

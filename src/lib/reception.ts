@@ -79,6 +79,10 @@ export function reserveStatus(
 export const isReserveSettled = (s: ReserveStatus) =>
   s === 'aucune' || s === 'levees' || s === 'levees_par_client';
 
-export function buildReceptionUrl(token: string, origin = window.location.origin): string {
+/** Adresse web publique (dans l'application mobile, window.location vaut https://localhost). */
+export const publicAppOrigin = (): string =>
+  (import.meta.env.VITE_PUBLIC_APP_URL as string | undefined)?.replace(/\/$/, '') || window.location.origin;
+
+export function buildReceptionUrl(token: string, origin = publicAppOrigin()): string {
   return `${origin}/reception/${token}`;
 }
