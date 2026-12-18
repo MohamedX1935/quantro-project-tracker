@@ -29,6 +29,7 @@ import {
   Power,
   CheckCircle2,
   Loader2,
+  CloudOff,
 } from "lucide-react";
 import {
   useOrganization,
@@ -227,6 +228,19 @@ const OrganizationsManager = ({ onSwitchedOrganization }: OrganizationsManagerPr
     }
   };
 
+  const handleToggleOffline = async (org: Organization) => {
+    const next = !org.offline_enabled;
+    const ok = await updateOrganization(org.id, { offline_enabled: next });
+    if (ok) {
+      toast({
+        title: next ? "Mode hors ligne activé" : "Mode hors ligne désactivé",
+        description: next
+          ? `Les équipes de « ${org.name} » peuvent travailler sans réseau (14 jours après la dernière synchro).`
+          : `Les données hors ligne de « ${org.name} » seront retirées des appareils à leur prochaine connexion.`,
+      });
+    }
+  };
+
   const handleOpenEditPlan = (org: Organization) => {
     setEditingOrg(org);
     setEditPlan(org.plan);
@@ -372,6 +386,11 @@ const OrganizationsManager = ({ onSwitchedOrganization }: OrganizationsManagerPr
                     >
                       {org.is_active ? "Actif" : "Suspendu"}
                     </Badge>
+                    {org.offline_enabled && (
+                      <Badge className="rounded-[4px] border border-[#D6D1C7] bg-[#F6F4EF] text-[10.5px] text-[#181715] hover:bg-[#F6F4EF]">
+                        Hors ligne
+                      </Badge>
+                    )}
                     {isSelected && (
                       <Badge className="rounded-[4px] border border-[#ECC6BC] bg-[#FBF1EE] text-[10.5px] text-[#C84B31] hover:bg-[#FBF1EE]">
                         <CheckCircle2 className="mr-1 h-3 w-3" />
@@ -407,6 +426,16 @@ const OrganizationsManager = ({ onSwitchedOrganization }: OrganizationsManagerPr
                   >
                     <Power className="mr-1.5 h-3.5 w-3.5" />
                     {org.is_active ? "Suspendre" : "Activer"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleToggleOffline(org)}
+                    aria-pressed={Boolean(org.offline_enabled)}
+                    className="h-8 rounded-[5px] border-[#D6D1C7] bg-white text-xs"
+                  >
+                    <CloudOff className="mr-1.5 h-3.5 w-3.5" />
+                    {org.offline_enabled ? "Couper le hors ligne" : "Activer le hors ligne"}
                   </Button>
                   <Button
                     size="sm"

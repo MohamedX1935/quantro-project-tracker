@@ -5,6 +5,16 @@ Chronological trace of all engineering sessions, deployments, migrations, and ha
 
 ---
 
+## 2026-12-18 — Lot 9 : hors ligne complet (PowerSync auto-hébergé, licence 14 jours)
+- **Scope**: Synchronisation hors ligne par abonnement (option `organizations.offline_enabled`, activée par le root), PowerSync Open Edition auto-hébergé sur VM gratuite, tâches terrain lisibles et modifiables sans réseau, démarrage de l'app sans réseau, licence hors ligne de 14 jours, effacement des données à la déconnexion / suspension.
+- **Key files**: `supabase/migrations/20261218000700_offline_sync.sql`, `supabase/tests/80_offline_sync.sql`, `powersync/` (service, flux, docker-compose, Caddy), `src/lib/offline/*`, `src/hooks/useEmployeeTasks.ts`, `src/hooks/useSupabaseAuth.ts`, `src/hooks/useSafeLogout.tsx`, `src/components/OfflineSyncBadge.tsx`, `src/components/OrganizationsManager.tsx`, `public/sw.js`, `vite.config.ts`, `vercel.json` (`'wasm-unsafe-eval'`), `scripts/validate-sync-config.mjs`, `scripts/powersync-test.sh`, `scripts/powersync-assert.mjs`, `scripts/offline-e2e.mjs`, `docs/HORS_LIGNE_POWERSYNC.md`.
+- **DB migration (NON appliquée en production)**: `20261218000700_offline_sync.sql` (`sync_grants` + triggers, garde root sur `offline_enabled`, publication `powersync`). Le rôle `powersync_role` est à créer à la main (mot de passe), voir `docs/HORS_LIGNE_POWERSYNC.md`.
+- **Edge Functions**: aucune.
+- **Checks**: `npm run lint` (0), `npm run typecheck` (0), `npx vitest run` (40/40), `npx playwright test` (24/24), `scripts/db-test.sh` (8 fichiers SQL OK), `node scripts/validate-sync-config.mjs` (OK), `scripts/powersync-test.sh` avec le vrai service PowerSync 1.31.1 (12 vérifications d'isolation OK), `scripts/offline-e2e.mjs` (synchro, rechargement sans réseau, changement de statut hors ligne, envoi au retour du réseau, 0 violation CSP).
+- **Next step**: le propriétaire crée la VM, le domaine et le rôle `powersync_role`, applique la migration, définit `VITE_POWERSYNC_URL` et le domaine dans la CSP, puis active l'option pour une entreprise pilote.
+
+---
+
 ## 2026-12-18 — Lots de durcissement 1 à 11 (revue sécurité, lancement web, PWA desktop, mobile Capacitor)
 - **Scope**: Revue complète sécurité/qualité livrée en lots (PR #1 à #11, fusionnées ici dans `main` en une seule PR) :
   - Lot 1 : schéma multi-tenant de référence + tests d'isolation RLS exécutés sur Postgres (`scripts/db-test.sh`, `supabase/tests/*.sql`).

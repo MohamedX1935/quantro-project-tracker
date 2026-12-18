@@ -13,6 +13,7 @@ const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json',
   '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.woff': 'font/woff', '.txt': 'text/plain',
+  '.wasm': 'application/wasm',
 };
 
 // Motifs Vercel du type "/(.*)" ou "/assets/(.*)" convertis en expressions régulières
@@ -21,7 +22,15 @@ const toRegex = (source) => new RegExp(`^${source.replace(/\(\.\*\)/g, '.*')}$`)
 createServer(async (req, res) => {
   const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   for (const rule of vercel.headers ?? []) {
-    if (toRegex(rule.source).test(path)) for (const h of rule.headers) res.setHeader(h.key, h.value);
+    if (toRegex(rule.source).test(path)) {
+      for (const h of rule.headers) {
+        // Tests locaux uniquement : autoriser un serveur de synchro local (EXTRA_CONNECT_SRC).
+        const value = h.key === 'Content-Security-Policy' && process.env.EXTRA_CONNECT_SRC
+          ? h.value.replace('connect-src ', `connect-src ${process.env.EXTRA_CONNECT_SRC} `)
+          : h.value;
+        res.setHeader(h.key, value);
+      }
+    }
   }
   let file = normalize(join(root, path));
   if (!file.startsWith(root)) return res.writeHead(403).end();

@@ -1,0 +1,67 @@
+# Serveur de synchronisation hors ligne Quantro, sur une VM gratuite.
+# Démarrage : docker compose --env-file .env up -d
+# Voir docs/HORS_LIGNE_POWERSYNC.md.
+services:
+  powersync:
+    image: journeyapps/powersync-service:${POWERSYNC_VERSION:-1.31.1}
+    restart: unless-stopped
+    command: ["start"]
+    environment:
+      POWERSYNC_CONFIG_PATH: /config/service.yaml
+      PS_SUPABASE_DB_URI: ${PS_SUPABASE_DB_URI:?définir PS_SUPABASE_DB_URI}
+      PS_SUPABASE_CA_CERT: /config/supabase-ca.crt
+      PS_STORAGE_URI: postgresql://powersync_storage:${PS_STORAGE_PASSWORD:?définir PS_STORAGE_PASSWORD}@storage:5432/powersync_storage
+      PS_ADMIN_API_TOKEN: ${PS_ADMIN_API_TOKEN:?définir PS_ADMIN_API_TOKEN}
+      NODE_OPTIONS: --max-old-space-size=700
+    volumes:
+      - ./service.yaml:/config/service.yaml:ro
+      - ./sync-config.yaml:/config/sync-config.yaml:ro
+      - ./supabase-ca.crt:/config/supabase-ca.crt:ro
+    depends_on:
+      storage:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/probes/liveness').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    networks: [internal]
+
+  storage:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: powersync_storage
+      POSTGRES_PASSWORD: ${PS_STORAGE_PASSWORD:?définir PS_STORAGE_PASSWORD}
+      POSTGRES_DB: powersync_storage
+    volumes:
+      - storage-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U powersync_storage -d powersync_storage"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [internal]
+
+  # HTTPS automatique (Let's Encrypt, gratuit) devant PowerSync.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      POWERSYNC_DOMAIN: ${POWERSYNC_DOMAIN:?définir POWERSYNC_DOMAIN}
+      APP_ORIGINS: ${APP_ORIGINS:?définir APP_ORIGINS}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on: [powersync]
+    networks: [internal]
+
+volumes:
+  storage-data:
+  caddy-data:
+
+networks:
+  internal:

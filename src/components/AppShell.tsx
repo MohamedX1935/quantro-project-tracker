@@ -1,4 +1,5 @@
 import { InstallAppButton } from "@/components/PwaPrompts";
+import { OfflineSyncBadge } from "@/components/OfflineSyncBadge";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { LegalLinks } from "@/pages/legal/LegalLinks";
 import React, { useEffect, useState, ReactNode } from 'react';
@@ -194,6 +195,7 @@ export const AppShell = ({
 
       {/* Account footer */}
       <div className="border-t border-[#262421] p-4">
+        <OfflineSyncBadge className="mb-3 flex items-center gap-2 text-[11px] text-[#B8B2A8]" />
         <InstallAppButton className="mb-3 flex w-full items-center justify-center gap-2 rounded-[5px] border border-[#34312C] bg-[#24221F] px-3 py-2 text-xs font-medium text-[#F6F4EF] transition-colors hover:border-[#C84B31]" />
         <LegalLinks tone="dark" className="mb-3" />
         <div className="flex items-center gap-3">

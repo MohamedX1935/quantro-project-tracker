@@ -42,7 +42,9 @@ All migrations live in `supabase/migrations/` in chronological order:
 9. `20261218000500_atomic_report_review.sql` — RPC `public.review_task_report(...)` et `public.decide_extension_request(...)` (SECURITY INVOKER, transactionnelles), trigger `task_reports_mark_task_done`.
 10. `20261218000600_client_reception_links.sql` — `organizations.reception_mode` (`souple`/`strict`), tables `reception_tokens` (haché, usage unique) et `client_receptions` (immuable), RPC `create_reception_link`, et `get_reception` / `submit_reception` accessibles à `anon`.
 
-> **Gotcha** : les migrations 5 à 10 contiennent des `DROP POLICY/TRIGGER IF EXISTS` idempotents. Les appliquer avec `supabase db push` (CLI) et non via `apply_migration`, qui annule les `DROP`. Toujours lancer `scripts/db-test.sh` avant.
+11. `20261218000700_offline_sync.sql` — Lot 9 : `organizations.offline_enabled` (modifiable par le root seulement), table `public.sync_grants` (droits de synchronisation hors ligne recalculés par triggers sur `app_users`, `organizations`, `project_assignments`), publication `powersync`.
+
+> **Gotcha** : les migrations 5 à 11 contiennent des `DROP POLICY/TRIGGER IF EXISTS` idempotents. Les appliquer avec `supabase db push` (CLI) et non via `apply_migration`, qui annule les `DROP`. Toujours lancer `scripts/db-test.sh` avant.
 
 ### Roles & Security Helpers (`private` schema)
 - **Roles in `public.app_users.role`**: `'root'` (SaaS Super-Admin), `'admin'` (PME Director / Project Manager), `'employee'` (Field Technician / Collaborator).
@@ -105,6 +107,14 @@ Located at `supabase/functions/admin-users/index.ts`.
 - Le CLI Capacitor 9 exige Node ≥ 24 : `npm run mobile:sync`, `mobile:android`, `mobile:ios`.
 - `VITE_PUBLIC_APP_URL` sert à construire les liens publics (réception client) depuis l'app native.
 - CI : job `android` (`cap sync android` + `./gradlew assembleDebug`, artefact `quantro-android-debug`).
+
+## 4 ter. Hors ligne complet (PowerSync, Lot 9)
+
+- **La RLS ne s'applique pas à la réplication logique** : toute donnée synchronisée doit être filtrée par `public.sync_grants` dans `powersync/sync-config.yaml` (Sync Streams, edition 3). `scripts/validate-sync-config.mjs` refuse toute requête qui ne le fait pas ; `scripts/powersync-test.sh` vérifie l'isolation avec le vrai service (job CI `powersync`).
+- Client : `src/lib/offline/` (base SQLite par utilisateur `quantro-<userId>.sqlite`, chargée à la demande si `VITE_POWERSYNC_URL` est défini et que l'utilisateur n'est pas root). Envois limités par `upload.ts` (aujourd'hui : statut de tâche « À faire »/« En cours »), exécutés via supabase-js donc soumis à la RLS.
+- Licence hors ligne 14 jours (`license.ts`), profil hors ligne (`profileCache.ts`) pour démarrer sans réseau, tous deux effacés à la déconnexion.
+- Service worker : SQLite WebAssembly mis en cache seulement sur demande (`CACHE_OFFLINE_DB`), pas dans le précache commun.
+- CSP : `'wasm-unsafe-eval'` dans `script-src` ; le domaine PowerSync doit être ajouté à `connect-src`.
 
 ## 5. Design System Reference
 

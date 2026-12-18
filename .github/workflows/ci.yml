@@ -118,6 +118,31 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
 
+  powersync:
+    # Lot 9 : flux de synchronisation validés, puis isolation vérifiée avec le vrai service PowerSync
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Valider powersync/sync-config.yaml
+        run: node scripts/validate-sync-config.mjs
+      - name: Postgres avec réplication logique
+        run: |
+          docker run -d --name pg -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:17 -c wal_level=logical
+          for i in $(seq 1 30); do docker exec pg pg_isready -U postgres && break; sleep 2; done
+      - name: Isolation hors ligne (PowerSync réel)
+        run: scripts/powersync-test.sh
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+
   edge-functions:
     runs-on: ubuntu-latest
     timeout-minutes: 10

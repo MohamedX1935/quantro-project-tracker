@@ -1,0 +1,51 @@
+# Quantro : flux de synchronisation hors ligne (PowerSync Sync Streams).
+#
+# PowerSync lit Postgres par réplication logique : la RLS ne s'applique PAS ici.
+# Chaque flux filtre donc sur public.sync_grants, table calculée par la base
+# (migration 20261218000700_offline_sync.sql) avec des droits identiques ou plus
+# stricts que la RLS en ligne. Ne jamais ajouter un flux qui ne passe pas par
+# sync_grants. Toute modification doit garder le test
+# src/lib/offline/__tests__/syncConfig.test.ts au vert.
+config:
+  edition: 3
+
+streams:
+  # Fiche de l'entreprise et annuaire des collègues (déjà visibles en ligne).
+  org_member:
+    auto_subscribe: true
+    queries:
+      - SELECT id, name, legal_name, brand_color, logo_path, reception_mode, offline_enabled, is_active, updated_at
+        FROM organizations
+        WHERE id IN (SELECT scope_id FROM sync_grants WHERE user_id = auth.user_id() AND scope = 'org_member')
+      - SELECT id, organization_id, username, first_name, last_name, role, specialty
+        FROM app_users
+        WHERE organization_id IN (SELECT scope_id FROM sync_grants WHERE user_id = auth.user_id() AND scope = 'org_member')
+
+  # Admin : toutes les données opérationnelles de son entreprise.
+  # Les demandes de prolongation restent en ligne (visibles du seul chef de projet).
+  org_admin:
+    auto_subscribe: true
+    queries:
+      - SELECT * FROM projects
+        WHERE organization_id IN (SELECT scope_id FROM sync_grants WHERE user_id = auth.user_id() AND scope = 'org_admin')
+      - SELECT * FROM project_assignments
+        WHERE organization_id IN (SELECT scope_id FROM sync_grants WHERE user_id = auth.user_id() AND scope = 'org_admin')
+      - SELECT * FROM project_tasks
+        WHERE organization_id IN (SELECT scope_id FROM sync_grants WHERE user_id = auth.user_id() AND scope = 'org_admin')
+      - SELECT * FROM task_reports
+        WHERE organization_id IN (SELECT scope_id FROM sync_grants WHERE user_id = auth.user_id() AND scope = 'org_admin')
+
+  # Collaborateur : uniquement ce qui le concerne.
+  employee:
+    auto_subscribe: true
+    queries:
+      - SELECT * FROM project_tasks
+        WHERE assignee_id IN (SELECT scope_id FROM sync_grants WHERE user_id = auth.user_id() AND scope = 'employee')
+      - SELECT * FROM task_reports
+        WHERE employee_id IN (SELECT scope_id FROM sync_grants WHERE user_id = auth.user_id() AND scope = 'employee')
+      - SELECT * FROM extension_requests
+        WHERE employee_id IN (SELECT scope_id FROM sync_grants WHERE user_id = auth.user_id() AND scope = 'employee')
+      - SELECT * FROM project_assignments
+        WHERE employee_id IN (SELECT scope_id FROM sync_grants WHERE user_id = auth.user_id() AND scope = 'employee')
+      - SELECT * FROM projects
+        WHERE id IN (SELECT scope_id FROM sync_grants WHERE user_id = auth.user_id() AND scope = 'project')

@@ -145,6 +145,7 @@ export type Database = {
           logo_path: string | null
           max_users: number
           name: string
+          offline_enabled: boolean
           patente: string | null
           phone: string | null
           plan: string
@@ -168,6 +169,7 @@ export type Database = {
           logo_path?: string | null
           max_users?: number
           name: string
+          offline_enabled?: boolean
           patente?: string | null
           phone?: string | null
           plan?: string
@@ -190,6 +192,7 @@ export type Database = {
           logo_path?: string | null
           max_users?: number
           name?: string
+          offline_enabled?: boolean
           patente?: string | null
           phone?: string | null
           plan?: string
@@ -429,6 +432,24 @@ export type Database = {
         }
         Insert: never
         Update: never
+        Relationships: []
+      }
+      sync_grants: {
+        Row: {
+          scope: string
+          scope_id: string
+          user_id: string
+        }
+        Insert: {
+          scope: string
+          scope_id: string
+          user_id: string
+        }
+        Update: {
+          scope?: string
+          scope_id?: string
+          user_id?: string
+        }
         Relationships: []
       }
       task_reports: {

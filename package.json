@@ -25,6 +25,9 @@
     "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "@fontsource/ibm-plex-mono": "^5.3.2",
     "@hookform/resolvers": "^3.9.0",
+    "@powersync/common": "2.5.1",
+    "@powersync/shared-internals": "1.6.1",
+    "@powersync/web": "2.7.2",
     "@radix-ui/react-accordion": "^1.2.0",
     "@radix-ui/react-alert-dialog": "^1.1.1",
     "@radix-ui/react-aspect-ratio": "^1.1.0",
@@ -84,6 +87,7 @@
     "@capacitor/cli": "^9.2.0",
     "@eslint/js": "^9.9.0",
     "@playwright/test": "^1.63.0",
+    "@powersync/service-sync-rules": "0.45.5",
     "@tailwindcss/typography": "^0.5.15",
     "@types/node": "^22.5.5",
     "@types/react": "^18.3.3",
@@ -101,6 +105,7 @@
     "typescript": "^5.5.3",
     "typescript-eslint": "^8.0.1",
     "vite": "^5.4.1",
-    "vitest": "^2.1.9"
+    "vitest": "^2.1.9",
+    "yaml": "2.9.1"
   }
 }
