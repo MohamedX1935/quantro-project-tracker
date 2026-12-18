@@ -1,10 +1,9 @@
 import type { User } from '@/contexts/AuthContext';
-import { isOfflineLicenseValid, readOfflineLicense } from './license';
 
 /**
  * Démarrage de l'application sans réseau : le profil (nom, rôle, entreprise)
- * est gardé sur l'appareil et réutilisé uniquement si la licence hors ligne de
- * cet utilisateur est valide. Effacé à la déconnexion.
+ * est gardé sur l'appareil tant que l'utilisateur reste connecté. Effacé à la
+ * déconnexion. Aucune durée limite : c'est la session Supabase qui fait foi.
  */
 const KEY_PREFIX = 'quantro.offline-profile.';
 
@@ -24,8 +23,7 @@ export function clearOfflineProfile(userId: string) {
   }
 }
 
-export function loadOfflineProfile(userId: string, now = Date.now()): User | null {
-  if (!isOfflineLicenseValid(readOfflineLicense(userId), now)) return null;
+export function loadOfflineProfile(userId: string): User | null {
   try {
     const raw = localStorage.getItem(KEY_PREFIX + userId);
     const parsed = raw ? (JSON.parse(raw) as User) : null;

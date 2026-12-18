@@ -5,9 +5,6 @@
  */
 const BUILD_ID = '__QUANTRO_BUILD_ID__';
 const BUILD_ASSETS = /* __QUANTRO_ASSETS__ */ [];
-// SQLite WebAssembly du hors ligne complet : mis en cache seulement à la demande
-// de la page (comptes avec l'option hors ligne), pour ne pas alourdir les autres.
-const OFFLINE_DB_ASSETS = /* __QUANTRO_OFFLINE_DB_ASSETS__ */ [];
 
 const CACHE_NAME = `quantro-shell-${BUILD_ID}`;
 const SHELL_URLS = ['/', '/index.html', '/favicon.svg', '/pwa-icon.svg', '/pwa-192.png', '/apple-touch-icon.png', '/manifest.webmanifest'];
@@ -20,17 +17,6 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') self.skipWaiting();
-  if (event.data === 'CACHE_OFFLINE_DB') {
-    event.waitUntil(
-      caches.open(CACHE_NAME).then((cache) =>
-        Promise.all(
-          OFFLINE_DB_ASSETS.map((url) =>
-            cache.match(url).then((hit) => hit || cache.add(url).catch(() => undefined))
-          )
-        )
-      )
-    );
-  }
 });
 
 self.addEventListener('activate', (event) => {

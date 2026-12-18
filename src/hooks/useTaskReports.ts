@@ -19,6 +19,7 @@ import {
   parseTechnicalReadings,
   type TechnicalReadingItem,
 } from '@/lib/sectorPacks';
+import { useRefetchOnResync } from '@/lib/offline/useOfflineSync';
 
 export interface TaskReport {
   id: string;
@@ -790,6 +791,9 @@ export const useTaskReports = () => {
       fetchTaskReports();
     }
   }, [userId, fetchTaskReports]);
+
+  // Retour du réseau / modifications hors ligne envoyées : données relues.
+  useRefetchOnResync(fetchTaskReports);
 
   return {
     reports,

@@ -42,9 +42,9 @@ All migrations live in `supabase/migrations/` in chronological order:
 9. `20261218000500_atomic_report_review.sql` — RPC `public.review_task_report(...)` et `public.decide_extension_request(...)` (SECURITY INVOKER, transactionnelles), trigger `task_reports_mark_task_done`.
 10. `20261218000600_client_reception_links.sql` — `organizations.reception_mode` (`souple`/`strict`), tables `reception_tokens` (haché, usage unique) et `client_receptions` (immuable), RPC `create_reception_link`, et `get_reception` / `submit_reception` accessibles à `anon`.
 
-11. `20261218000700_offline_sync.sql` — Lot 9 : `organizations.offline_enabled` (modifiable par le root seulement), table `public.sync_grants` (droits de synchronisation hors ligne recalculés par triggers sur `app_users`, `organizations`, `project_assignments`), publication `powersync`.
+> Le numéro `20261218000700` (ancien hors ligne PowerSync, jamais appliqué en production) a été retiré : le hors ligne ne demande plus aucune migration.
 
-> **Gotcha** : les migrations 5 à 11 contiennent des `DROP POLICY/TRIGGER IF EXISTS` idempotents. Les appliquer avec `supabase db push` (CLI) et non via `apply_migration`, qui annule les `DROP`. Toujours lancer `scripts/db-test.sh` avant.
+> **Gotcha** : les migrations 5 à 10 contiennent des `DROP POLICY/TRIGGER IF EXISTS` idempotents. Les appliquer avec `supabase db push` (CLI) et non via `apply_migration`, qui annule les `DROP`. Toujours lancer `scripts/db-test.sh` avant.
 
 ### Roles & Security Helpers (`private` schema)
 - **Roles in `public.app_users.role`**: `'root'` (SaaS Super-Admin), `'admin'` (PME Director / Project Manager), `'employee'` (Field Technician / Collaborator).
@@ -108,13 +108,16 @@ Located at `supabase/functions/admin-users/index.ts`.
 - `VITE_PUBLIC_APP_URL` sert à construire les liens publics (réception client) depuis l'app native.
 - CI : job `android` (`cap sync android` + `./gradlew assembleDebug`, artefact `quantro-android-debug`).
 
-## 4 ter. Hors ligne complet (PowerSync, Lot 9)
+## 4 ter. Mode hors ligne (sans serveur, pour tous)
 
-- **La RLS ne s'applique pas à la réplication logique** : toute donnée synchronisée doit être filtrée par `public.sync_grants` dans `powersync/sync-config.yaml` (Sync Streams, edition 3). `scripts/validate-sync-config.mjs` refuse toute requête qui ne le fait pas ; `scripts/powersync-test.sh` vérifie l'isolation avec le vrai service (job CI `powersync`).
-- Client : `src/lib/offline/` (base SQLite par utilisateur `quantro-<userId>.sqlite`, chargée à la demande si `VITE_POWERSYNC_URL` est défini et que l'utilisateur n'est pas root). Envois limités par `upload.ts` (aujourd'hui : statut de tâche « À faire »/« En cours »), exécutés via supabase-js donc soumis à la RLS.
-- Licence hors ligne 14 jours (`license.ts`), profil hors ligne (`profileCache.ts`) pour démarrer sans réseau, tous deux effacés à la déconnexion.
-- Service worker : SQLite WebAssembly mis en cache seulement sur demande (`CACHE_OFFLINE_DB`), pas dans le précache commun.
-- CSP : `'wasm-unsafe-eval'` dans `script-src` ; le domaine PowerSync doit être ajouté à `connect-src`.
+Pas d'option, pas de licence, pas de serveur : tout est côté appareil (IndexedDB `quantro_offline_data`), voir `docs/HORS_LIGNE.md`.
+- **Cache de lecture** (`src/lib/offline/readCache.ts`) : `fetch` passé à supabase-js (`global.fetch`). Chaque lecture REST réussie (`GET`/`HEAD` sur `/rest/v1/<table>`, pas les RPC, l'auth ni le stockage) est gardée par compte. Sans réseau, ou après 8 s sans réponse, la dernière réponse est resservie avec les modifications en attente par-dessus. Une réponse n'est gardée que si le jeton appartient au compte courant (`setOfflineOwner`, fixé par `useSupabaseAuth`). Root : rien n'est gardé.
+- **File d'envoi** (`src/lib/offline/outbox.ts`) : `updateWithOfflineFallback` / `insertWithOfflineFallback`. Liste blanche : `project_tasks.status` (mise à jour) et `extension_requests` (création, identifiant fixé sur l'appareil, envoi par `upsert … ignoreDuplicates` pour éviter les doublons). Envoi dans l'ordre au retour du réseau (`online`, retour au premier plan, nouvel essai toutes les 30 s), via supabase-js donc soumis à la RLS.
+- **Conflits** : fusion à trois voies champ par champ (`merge.ts`). La ligne est relue (`x-quantro-network-only`, en-tête interne retiré avant l'envoi), seuls les champs que personne n'a changés entre-temps reçoivent la valeur locale, et la mise à jour est conditionnée par `updated_at` (verrou optimiste). Champ changé des deux côtés : version serveur gardée, message à l'utilisateur. Refus RLS / validation : abandon avec message.
+- **PV** : inchangés, brouillons IndexedDB du Lot 5 (`offlineDraftStore.ts`), envoyés par l'utilisateur.
+- Après un envoi ou au retour du réseau, l'événement `quantro:offline-resync` relance les lectures (`useRefetchOnResync`).
+- Déconnexion : cache et file du compte effacés (`clearOfflineData`), avec avertissement s'il reste des envois.
+- Pour rendre une nouvelle modification possible hors ligne : l'ajouter à `OFFLINE_UPDATES` / `OFFLINE_INSERTS` dans `outbox.ts` et appeler l'helper depuis le hook.
 
 ## 5. Design System Reference
 

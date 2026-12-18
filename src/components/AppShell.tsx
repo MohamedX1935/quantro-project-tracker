@@ -1,9 +1,9 @@
 import { InstallAppButton } from "@/components/PwaPrompts";
-import { OfflineSyncBadge } from "@/components/OfflineSyncBadge";
+import { OfflineBanner } from "@/components/OfflineBanner";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { LegalLinks } from "@/pages/legal/LegalLinks";
-import React, { useEffect, useState, ReactNode } from 'react';
-import { LogOut, Menu, X, Building2, WifiOff } from 'lucide-react';
+import React, { useState, ReactNode } from 'react';
+import { LogOut, Menu, X, Building2 } from 'lucide-react';
 import { QuantroBrand } from '@/components/QuantroMark';
 import { useAuth, type User } from '@/contexts/AuthContext';
 import { useOrganization } from '@/contexts/OrganizationContext';
@@ -46,22 +46,8 @@ export const AppShell = ({
 }: AppShellProps) => {
   usePageTitle(pageTitle);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [isOnline, setIsOnline] = useState<boolean>(
-    typeof navigator !== 'undefined' ? navigator.onLine : true
-  );
   const { activeOrgId, setActiveOrgId } = useAuth();
   const { organization, organizations, logoUrl } = useOrganization();
-
-  useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
 
   const accentColor = organization?.brand_color || '#C84B31';
 
@@ -195,7 +181,6 @@ export const AppShell = ({
 
       {/* Account footer */}
       <div className="border-t border-[#262421] p-4">
-        <OfflineSyncBadge className="mb-3 flex items-center gap-2 text-[11px] text-[#B8B2A8]" />
         <InstallAppButton className="mb-3 flex w-full items-center justify-center gap-2 rounded-[5px] border border-[#34312C] bg-[#24221F] px-3 py-2 text-xs font-medium text-[#F6F4EF] transition-colors hover:border-[#C84B31]" />
         <LegalLinks tone="dark" className="mb-3" />
         <div className="flex items-center gap-3">
@@ -274,14 +259,7 @@ export const AppShell = ({
           </div>
         </header>
 
-        {!isOnline && (
-          <div className="flex items-center justify-center gap-2 border-b border-[#EAD4B0] bg-[#FDF4E7] px-4 py-2 text-xs font-medium text-[#9A5B13]">
-            <WifiOff className="h-3.5 w-3.5 shrink-0" />
-            <span>
-              Mode terrain hors-ligne actif — vos PV, photos et signatures client sont conservés localement (IndexedDB) jusqu’au retour du réseau.
-            </span>
-          </div>
-        )}
+        <OfflineBanner />
 
         <main className="mx-auto w-full max-w-[1360px] flex-1 px-4 py-7 sm:px-8">
           {children}

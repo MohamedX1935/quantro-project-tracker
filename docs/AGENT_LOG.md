@@ -5,6 +5,16 @@ Chronological trace of all engineering sessions, deployments, migrations, and ha
 
 ---
 
+## 2026-12-18 — Hors ligne simplifié : cache de lecture + file d'envoi, sans licence ni serveur
+- **Scope**: Demande du propriétaire : le hors ligne n'est pas une option à activer ni une licence de 14 jours. Quand le réseau manque (surtout sur mobile), on continue à saisir, tout est gardé sur l'appareil et envoyé à la base au retour du réseau ; à la relance sans réseau, on revoit les dernières données connues. PowerSync, `offline_enabled`, `sync_grants`, la licence et le bouton root « Activer le hors ligne » sont retirés. Nouveau : cache de lecture au niveau du `fetch` de supabase-js, file d'envoi IndexedDB (statut des tâches, demandes de prolongation), fusion des conflits champ par champ avec verrou `updated_at`, bandeau « Hors ligne · données de HH:MM · N modifications en attente », relecture automatique au retour du réseau.
+- **Key files**: `src/lib/offline/{idb,merge,status,readCache,outbox,useOfflineSync,profileCache}.ts`, `src/integrations/supabase/client.ts`, `src/components/OfflineBanner.tsx`, `src/components/AppShell.tsx`, `src/hooks/{useEmployeeTasks,useExtensionRequests,useTaskReports,useAdminStats,useSupabaseAuth,useSafeLogout}.ts(x)`, `src/contexts/{ProjectContext,OrganizationContext}.tsx`, `src/components/{EmployeeTasks,OrganizationsManager}.tsx`, `e2e/offline.spec.ts`, `docs/HORS_LIGNE.md`. Supprimés : `powersync/`, `scripts/{validate-sync-config.mjs,powersync-test.sh,powersync-assert.mjs,offline-e2e.mjs}`, job CI `powersync`, paquets `@powersync/*`, `'wasm-unsafe-eval'` de la CSP.
+- **DB migrations**: `20261218000700_offline_sync.sql` (jamais appliquée en production) et `supabase/tests/80_offline_sync.sql` supprimés. Aucune nouvelle migration.
+- **Edge Functions**: aucune.
+- **Checks**: `npm run lint` (0), `npm run typecheck` (0), `npx vitest run` (60/60, dont 25 nouveaux tests hors ligne), `npm run build`, `npx playwright test` (dont `e2e/offline.spec.ts` sur ordinateur et mobile : connexion, relance sans réseau avec données en cache, changement de statut hors ligne, envoi automatique au retour du réseau).
+- **Next step**: étendre la liste blanche hors ligne si besoin (ex. champs de tâche côté admin) ; envoi automatique des PV en brouillon au retour du réseau.
+
+---
+
 ## 2026-12-18 — Audit PageSpeed / SEO et corrections d'accessibilité (site privé)
 - **Scope**: Audit PageSpeed Insights + Lighthouse 13 (rapport : Claude Doc « Quantro — Audit SEO et PageSpeed »). Décision du propriétaire : **le site reste privé** (robots.txt `Disallow: /` et `noindex` conservés, SEO 63 voulu). Corrections : contrastes de la page de connexion (`#C84B31` → `#B0422A` sur petit texte, `#7C7770` → `#8E8982` sur fond obsidienne, `#8E8982` → `#6E6963` en pied de page), zone `<main>` sur la connexion et sur `/reception` (chargement et erreur ; `role="alert"` déplacé sur un `div` car il masquait le repère `main`), Radix retiré des `manualChunks` (−17 Kio gzip chargés au premier affichage).
 - **Key files**: `src/components/LoginPage.tsx`, `src/pages/ReceptionPage.tsx`, `vite.config.ts`.
