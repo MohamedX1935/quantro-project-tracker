@@ -40,3 +40,13 @@ Quantro is a multi-tenant B2B SaaS field execution, scheduling, extension-arbitr
 - **Generated Supabase Types**: When regenerating `src/integrations/supabase/types.ts`, keep `organization_id?: string` **optional** on table `Insert` types (populated automatically by `BEFORE INSERT` triggers).
 - **Edge Functions**: Deploy with `npx.cmd supabase functions deploy <name> --project-ref esghduvpiqcuyqmnpfwg --no-verify-jwt --yes`.
 - **Verification Gate Before Pushing**: Run `npx.cmd tsc --noEmit` and `npm.cmd run build` with 0 errors, check `supabase_mcp:get_advisors(type="security")` after any SQL change, and verify Vercel deployment reaches `READY`.
+
+---
+
+## Mandatory Traceability & Handoff Gate (Every Agent, Every PC)
+
+Before pushing any feature, fix, or migration to `main`, you MUST commit documentation updates alongside the code:
+1. **Log the change** at the top of [`docs/AGENT_LOG.md`](docs/AGENT_LOG.md) (date, scope, files, migrations/Edge Functions, checks run, next pending step).
+2. **Sync sprint status** in [`docs/SPRINT_STATUS_AND_HANDOFF.md`](docs/SPRINT_STATUS_AND_HANDOFF.md) (move completed work to Section 1 with commit SHA and keep the active sprint spec up to date).
+3. **Update architecture docs** in [`docs/ARCHITECTURE_AND_CONVENTIONS.md`](docs/ARCHITECTURE_AND_CONVENTIONS.md) whenever schema, RLS, Edge Functions, Storage, or technical gotchas change.
+
