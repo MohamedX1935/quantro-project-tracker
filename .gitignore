@@ -33,3 +33,4 @@ playwright-report
 coverage
 lighthouse-report
 .lighthouseci
+deno.lock

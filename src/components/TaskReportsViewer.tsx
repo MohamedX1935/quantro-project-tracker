@@ -58,6 +58,8 @@ import {
 } from "@/hooks/useTaskReports";
 import { useAuth } from "@/contexts/AuthContext";
 import { useOrganization } from "@/contexts/OrganizationContext";
+import { ClientReceptionPanel } from "@/components/ClientReceptionPanel";
+import { isReserveSettled, RESERVE_STATUS_LABELS, reserveStatus } from "@/lib/reception";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
 import TaskReportDialog from "@/components/TaskReportDialog";
@@ -102,7 +104,8 @@ interface TaskReportsViewerProps {
 const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { branding } = useOrganization();
+  const { branding, organization } = useOrganization();
+  const receptionMode = organization?.reception_mode ?? "souple";
   const isAdmin = user?.role === "admin" || user?.role === "root";
   const isRoot = user?.role === "root";
   const stampedInputRef = useRef<HTMLInputElement | null>(null);
@@ -771,12 +774,24 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                       >
                         {deliveryMeta.shortLabel}
                       </Badge>
-                      {report.delivery_status === "avec_reserves" && report.reserve_lifted_at && (
-                        <Badge className="rounded-[4px] border border-[#CBE1D5] bg-[#EAF3EE] text-[10.5px] font-medium text-[#1E5641] hover:bg-[#EAF3EE]">
-                          <ClipboardCheck className="mr-1 h-2.5 w-2.5" />
-                          Réserves levées
-                        </Badge>
-                      )}
+                      {report.delivery_status === "avec_reserves" && report.reserve_lifted_at && (() => {
+                        // Mode strict : la levée n'est acquise qu'après le visa du client (lien de réception)
+                        const rs = reserveStatus(report, report.client_receptions ?? [], receptionMode);
+                        const settled = isReserveSettled(rs);
+                        return (
+                          <Badge
+                            className={cn(
+                              "rounded-[4px] border text-[10.5px] font-medium",
+                              settled
+                                ? "border-[#CBE1D5] bg-[#EAF3EE] text-[#1E5641] hover:bg-[#EAF3EE]"
+                                : "border-[#EAD4B0] bg-[#FDF4E7] text-[#9A5B13] hover:bg-[#FDF4E7]"
+                            )}
+                          >
+                            <ClipboardCheck className="mr-1 h-2.5 w-2.5" />
+                            {RESERVE_STATUS_LABELS[rs]}
+                          </Badge>
+                        );
+                      })()}
                       <Badge
                         className={cn(
                           "rounded-[4px] border text-[11px] font-medium hover:bg-transparent",
@@ -1481,6 +1496,11 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                         ))}
                       </div>
                     </div>
+                  )}
+
+                  {/* Lien de réception client (Lot 4) : chef de projet et Super-Admin uniquement */}
+                  {canManageReport(selectedReport) && (
+                    <ClientReceptionPanel report={selectedReport} onChanged={onUpdated} />
                   )}
 
                   {/* ===== DOSSIER DE PREUVE CONTRADICTOIRE, CACHET HUMIDE & DIFFUSION (SPRINT 2) ===== */}
