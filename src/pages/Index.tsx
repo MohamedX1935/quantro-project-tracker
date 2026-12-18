@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, lazy, Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,15 +21,18 @@ import { useSafeLogout } from "@/hooks/useSafeLogout";
 import { useAdminStats } from "@/hooks/useAdminStats";
 import { AppShell, type NavItem } from "@/components/AppShell";
 
-import ProjectsOverview from "@/components/ProjectsOverview";
-import TeamDashboard from "@/components/TeamDashboard";
-import UserManagement from "@/components/UserManagement";
-import ExtensionRequestsManager from "@/components/ExtensionRequestsManager";
-import TaskReportsViewer from "@/components/TaskReportsViewer";
-import EmployeeTasks from "@/components/EmployeeTasks";
-import WeeklyPlanning from "@/components/WeeklyPlanning";
-import OrganizationSettings from "@/components/OrganizationSettings";
-import OrganizationsManager from "@/components/OrganizationsManager";
+import { SectionFallback } from "@/components/SectionFallback";
+
+// Chaque onglet est chargé à la demande : le premier affichage ne télécharge que l'écran utile.
+const ProjectsOverview = lazy(() => import("@/components/ProjectsOverview"));
+const TeamDashboard = lazy(() => import("@/components/TeamDashboard"));
+const UserManagement = lazy(() => import("@/components/UserManagement"));
+const ExtensionRequestsManager = lazy(() => import("@/components/ExtensionRequestsManager"));
+const TaskReportsViewer = lazy(() => import("@/components/TaskReportsViewer"));
+const EmployeeTasks = lazy(() => import("@/components/EmployeeTasks"));
+const WeeklyPlanning = lazy(() => import("@/components/WeeklyPlanning"));
+const OrganizationSettings = lazy(() => import("@/components/OrganizationSettings"));
+const OrganizationsManager = lazy(() => import("@/components/OrganizationsManager"));
 
 const SECTION_META: Record<string, { title: string; subtitle: string }> = {
   dashboard: {
@@ -184,7 +187,9 @@ const Index = () => {
         pageTitle={meta.title}
         pageSubtitle={meta.subtitle}
       >
-        <EmployeeTasks controlledTab={employeeTab} onTabChange={setEmployeeTab} />
+        <Suspense fallback={<SectionFallback />}>
+          <EmployeeTasks controlledTab={employeeTab} onTabChange={setEmployeeTab} />
+        </Suspense>
         {logoutDialog}
       </AppShell>
     );
@@ -438,6 +443,7 @@ const Index = () => {
         </div>
       )}
 
+      <Suspense fallback={<SectionFallback />}>
       {activeTab === "projects" && <ProjectsOverview />}
       {activeTab === "planning" && <WeeklyPlanning />}
       {activeTab === "team" && <TeamDashboard />}
@@ -448,6 +454,7 @@ const Index = () => {
       {activeTab === "organizations" && user.role === "root" && (
         <OrganizationsManager onSwitchedOrganization={() => setActiveTab("dashboard")} />
       )}
+      </Suspense>
       {logoutDialog}
     </AppShell>
   );

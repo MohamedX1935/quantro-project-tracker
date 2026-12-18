@@ -29,9 +29,7 @@ jobs:
         env:
           VITE_SUPABASE_URL: https://example.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: public-anon-key-for-ci
-      - name: Lint
-        # Non bloquant tant que les 48 erreurs historiques ne sont pas corrigées (Lot 6)
-        continue-on-error: true
+      - name: Lint (bloquant, zéro avertissement)
         run: npm run lint
       - name: Navigateur Playwright
         run: npx playwright install --with-deps chromium

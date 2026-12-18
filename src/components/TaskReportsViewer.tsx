@@ -1,3 +1,4 @@
+import { errorMessage } from "@/lib/dbErrors";
 import { reportFileProblem } from "@/lib/validators";
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -292,11 +293,11 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
         title: "Brouillon Word téléchargé",
         description: `Fichier ${fileName} téléchargé.`,
       });
-    } catch (err: any) {
+    } catch (err) {
       console.error("Erreur export Word:", err);
       toast({
         title: "Export Word refusé",
-        description: err?.message || "Impossible de générer le document Word.",
+        description: errorMessage(err, "Impossible de générer le document Word."),
         variant: "destructive",
       });
     } finally {
@@ -362,10 +363,10 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
         title: "PV cacheté archivé",
         description: `Le scan « ${file.name} » (cachet humide client) est désormais rattaché au dossier.`,
       });
-    } catch (err: any) {
+    } catch (err) {
       toast({
         title: "Erreur d'archivage",
-        description: err?.message || "Impossible de joindre le PV cacheté.",
+        description: errorMessage(err, "Impossible de joindre le PV cacheté."),
         variant: "destructive",
       });
     } finally {

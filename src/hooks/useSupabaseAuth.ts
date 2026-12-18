@@ -237,7 +237,7 @@ export const useSupabaseAuth = () => {
   ): Promise<{ success: boolean; error?: string; temporaryPassword?: string }> => {
     const { data, error } = await invokeAdmin({ action: 'reset_password', userId });
     if (error) return { success: false, error };
-    return { success: true, temporaryPassword: data?.temporaryPassword };
+    return { success: true, temporaryPassword: data?.temporaryPassword ?? undefined };
   };
 
   /** Changement de mot de passe imposé après un mot de passe temporaire. */

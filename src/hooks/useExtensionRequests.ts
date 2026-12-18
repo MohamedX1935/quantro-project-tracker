@@ -1,5 +1,5 @@
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { reportDbError } from '@/lib/dbErrors';
 import { useAuth } from '@/contexts/AuthContext';
@@ -8,7 +8,7 @@ import { notifyStatsChanged } from '@/hooks/useAdminStats';
 export interface ExtensionRequest {
   id: string;
   task_id: string;
-  employee_id: string;
+  employee_id: string | null; // null si le compte du collaborateur a été supprimé
   reason: string;
   requested_extension: string | null;
   status: string;
@@ -36,7 +36,7 @@ export const useExtensionRequests = () => {
   const [error, setError] = useState<string | null>(null);
   const { user, activeOrgId } = useAuth();
 
-  const fetchExtensionRequests = async () => {
+  const fetchExtensionRequests = useCallback(async () => {
     setIsLoading(true);
     setError(null);
 
@@ -81,13 +81,18 @@ export const useExtensionRequests = () => {
 
       // Récupérer les informations des employés pour les demandes (côté admin)
       const employeeIds = [...new Set(scopedRequestsData.map(req => req.employee_id))];
-      let employeesData: any[] = [];
+      let employeesData: {
+        id: string;
+        first_name: string | null;
+        last_name: string | null;
+        username: string;
+      }[] = [];
 
       if (employeeIds.length > 0 && (user?.role === 'admin' || user?.role === 'root')) {
         const { data: employees, error: employeesError } = await supabase
           .from('app_users')
           .select('id, first_name, last_name, username')
-          .in('id', employeeIds);
+          .in('id', employeeIds.filter((id): id is string => Boolean(id)));
 
         if (!employeesError && employees) {
           employeesData = employees;
@@ -125,7 +130,7 @@ export const useExtensionRequests = () => {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [user, activeOrgId]);
 
   const createExtensionRequest = async (requestData: {
     task_id: string;
@@ -182,7 +187,7 @@ export const useExtensionRequests = () => {
     if (user) {
       fetchExtensionRequests();
     }
-  }, [user, activeOrgId]);
+  }, [user, fetchExtensionRequests]);
 
   return {
     requests,

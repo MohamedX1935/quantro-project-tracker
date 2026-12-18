@@ -43,3 +43,21 @@ export function reportDbError(title: string, err: ErrorLike, fallback?: string):
   console.error(`${title}:`, err);
   toast({ title, description: describeDbError(err, fallback), variant: 'destructive' });
 }
+
+/** Message d'une erreur quelconque (exception JS, erreur Supabase), avec repli. */
+export function errorMessage(err: unknown, fallback: string): string {
+  if (err && typeof err === 'object' && 'message' in err) {
+    const message = (err as { message?: unknown }).message;
+    if (typeof message === 'string' && message.trim()) return message;
+  }
+  return fallback;
+}
+
+/** Code Postgres/PostgREST d'une erreur, s'il existe. */
+export function errorCode(err: unknown): string | undefined {
+  if (err && typeof err === 'object' && 'code' in err) {
+    const code = (err as { code?: unknown }).code;
+    if (typeof code === 'string' && code) return code;
+  }
+  return undefined;
+}

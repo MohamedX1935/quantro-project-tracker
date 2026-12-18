@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Calendar, Search, Clock, FileText, CheckCircle, Play, HardDriveDownload } from "lucide-react";
-import { useEmployeeTasks } from "@/hooks/useEmployeeTasks";
+import { useEmployeeTasks, type EmployeeTask } from "@/hooks/useEmployeeTasks";
 import { useExtensionRequests } from "@/hooks/useExtensionRequests";
 import { useTaskReports, type CreateReportInput } from "@/hooks/useTaskReports";
 import { listOfflineDraftTaskIds } from "@/lib/offlineDraftStore";
@@ -14,7 +14,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { describeDbError } from "@/lib/dbErrors";
 import TaskDetailsDialog from "./TaskDetailsDialog";
 import TaskReportDialog from "./TaskReportDialog";
-import ExtensionRequestDialog from "./ExtensionRequestDialog";
+import ExtensionRequestDialog, { type ExtensionRequestFormData } from "./ExtensionRequestDialog";
 import ExtensionRequestStatus from "./ExtensionRequestStatus";
 import TaskReportsViewer from "./TaskReportsViewer";
 
@@ -27,7 +27,7 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
   const [internalTab, setInternalTab] = useState<"tasks" | "extensions" | "reports">("tasks");
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
-  const [selectedTask, setSelectedTask] = useState<any>(null);
+  const [selectedTask, setSelectedTask] = useState<EmployeeTask | null>(null);
   const [isDetailsDialogOpen, setIsDetailsDialogOpen] = useState(false);
   const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
   const [isExtensionDialogOpen, setIsExtensionDialogOpen] = useState(false);
@@ -96,21 +96,8 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
     }
   };
 
-  const handleViewDetails = (task: any) => {
-    const assignedByName = task.assigned_by_user
-      ? task.assigned_by_user.first_name && task.assigned_by_user.last_name
-        ? `${task.assigned_by_user.first_name} ${task.assigned_by_user.last_name}`
-        : task.assigned_by_user.username
-      : "Administrateur";
-
-    const taskDetails = {
-      ...task,
-      project: task.project?.name || "Projet non défini",
-      projectLocation: task.project?.location || null,
-      assignedBy: assignedByName,
-      createdAt: task.created_at,
-    };
-    setSelectedTask(taskDetails);
+  const handleViewDetails = (task: EmployeeTask) => {
+    setSelectedTask(task);
     setIsDetailsDialogOpen(true);
   };
 
@@ -118,7 +105,7 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
     try {
       if (newStatus === "Terminé") {
         const task = tasks.find((t) => t.id === taskId);
-        setSelectedTask(task);
+        setSelectedTask(task ?? null);
         setIsReportDialogOpen(true);
       } else {
         await updateTaskStatus(taskId, newStatus);
@@ -139,6 +126,7 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
   // Les erreurs remontent au formulaire : il garde le brouillon hors ligne et affiche le motif précis.
   // (Avant, l'erreur était avalée ici et le brouillon était effacé alors que rien n'était enregistré.)
   const handleCompleteTask = async (reportData: CreateReportInput) => {
+    if (!selectedTask) throw new Error("Aucune tâche sélectionnée.");
     const report = await createTaskReport({
       ...reportData,
       task_id: selectedTask.id,
@@ -155,12 +143,13 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
     refreshTasks();
   };
 
-  const handleExtensionRequest = (task: any) => {
+  const handleExtensionRequest = (task: EmployeeTask) => {
     setSelectedTask(task);
     setIsExtensionDialogOpen(true);
   };
 
-  const handleSubmitExtensionRequest = async (requestData: any) => {
+  const handleSubmitExtensionRequest = async (requestData: ExtensionRequestFormData) => {
+    if (!selectedTask) return;
     try {
       const success = await createExtensionRequest({
         task_id: selectedTask.id,

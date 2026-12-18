@@ -1,4 +1,4 @@
-import { reportDbError } from "@/lib/dbErrors";
+import { reportDbError, errorMessage } from "@/lib/dbErrors";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -41,7 +41,7 @@ import ConfirmDialog from "@/components/ConfirmDialog";
 import { cn } from "@/lib/utils";
 
 interface ProjectTaskActionsProps {
-  task: any;
+  task: { id: string; title: string; status: string; closed_by_admin?: boolean | null };
   taskReport?: TaskReport;
   canManage: boolean;
   onReviewReport: (
@@ -53,7 +53,7 @@ interface ProjectTaskActionsProps {
   onRecordSignature?: (
     reportId: string,
     input: RecordClientSignatureInput
-  ) => Promise<any>;
+  ) => Promise<unknown>;
   onTaskDeleted: (taskId: string) => void;
   onTaskClosed: (taskId: string) => void;
   onTaskReopened?: (taskId: string) => void;
@@ -244,10 +244,10 @@ const ProjectTaskActions = ({
         title: format === "pdf" && isReportSealed(taskReport) ? "PV PDF scellé téléchargé" : "Export réussi",
         description: `Fichier ${fileName} téléchargé.`,
       });
-    } catch (err: any) {
+    } catch (err) {
       toast({
         title: "Erreur",
-        description: err?.message || "Impossible d'exporter le rapport.",
+        description: errorMessage(err, "Impossible d'exporter le rapport."),
         variant: "destructive",
       });
     } finally {

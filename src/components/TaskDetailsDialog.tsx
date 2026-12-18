@@ -7,9 +7,10 @@ import {
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Calendar, MapPin, User, Clock, FolderOpen, Flag } from "lucide-react";
+import type { EmployeeTask } from "@/hooks/useEmployeeTasks";
 
 interface TaskDetailsDialogProps {
-  task: any;
+  task: EmployeeTask | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -55,14 +56,14 @@ const TaskDetailsDialog = ({ task, open, onOpenChange }: TaskDetailsDialogProps)
     ? Math.ceil((deadlineDate.getTime() - new Date().setHours(0, 0, 0, 0)) / 86400000)
     : null;
 
-  const projectName =
-    typeof task.project === "string"
-      ? task.project
-      : task.project?.name || "Projet non défini";
-
-  const projectLocation =
-    task.projectLocation ||
-    (typeof task.project === "object" ? task.project?.location : null);
+  const projectName = task.project?.name || "Projet non défini";
+  const projectLocation = task.project?.location ?? null;
+  // Avant, les champs lus (assignedBy, createdAt) n'existaient pas : le nom du responsable
+  // et la date de création ne s'affichaient jamais.
+  const assignedBy = task.assigned_by_user
+    ? [task.assigned_by_user.first_name, task.assigned_by_user.last_name].filter(Boolean).join(" ") ||
+      task.assigned_by_user.username
+    : null;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -110,7 +111,7 @@ const TaskDetailsDialog = ({ task, open, onOpenChange }: TaskDetailsDialogProps)
                   Assignée par
                 </p>
                 <p className="text-sm font-medium text-[#181715]">
-                  {task.assignedBy || "Responsable projet"}
+                  {assignedBy || "Responsable projet"}
                 </p>
               </div>
             </div>
@@ -158,8 +159,8 @@ const TaskDetailsDialog = ({ task, open, onOpenChange }: TaskDetailsDialogProps)
                 </p>
                 <p className="text-sm font-medium text-[#181715]">
                   {projectLocation ||
-                    (task.createdAt
-                      ? new Date(task.createdAt).toLocaleDateString("fr-FR")
+                    (task.created_at
+                      ? new Date(task.created_at).toLocaleDateString("fr-FR")
                       : "—")}
                 </p>
               </div>

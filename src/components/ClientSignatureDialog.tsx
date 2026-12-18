@@ -1,3 +1,4 @@
+import { errorMessage } from "@/lib/dbErrors";
 import { useEffect, useRef, useState } from "react";
 import {
   Dialog,
@@ -31,7 +32,7 @@ interface ClientSignatureDialogProps {
   onConfirmSignature: (
     reportId: string,
     input: RecordClientSignatureInput
-  ) => Promise<any>;
+  ) => Promise<unknown>;
 }
 
 const ClientSignatureDialog = ({
@@ -73,10 +74,10 @@ const ClientSignatureDialog = ({
         title: "Position sur site certifiée",
         description: `${pos.latitude}, ${pos.longitude} (±${pos.accuracy} m)`,
       });
-    } catch (err: any) {
+    } catch (err) {
       toast({
         title: "Localisation indisponible",
-        description: err?.message || "Impossible de récupérer les coordonnées GPS.",
+        description: errorMessage(err, "Impossible de récupérer les coordonnées GPS."),
         variant: "destructive",
       });
     } finally {
@@ -139,10 +140,10 @@ const ClientSignatureDialog = ({
         description: `La réception contradictoire de ${signerName.trim()} a été enregistrée.`,
       });
       onOpenChange(false);
-    } catch (err: any) {
+    } catch (err) {
       toast({
         title: "Erreur de scellement",
-        description: err?.message || "Impossible d'enregistrer la signature.",
+        description: errorMessage(err, "Impossible d'enregistrer la signature."),
         variant: "destructive",
       });
     } finally {

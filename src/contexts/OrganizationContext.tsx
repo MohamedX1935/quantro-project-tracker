@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/dbErrors';
 import React, {
   createContext,
   useContext,
@@ -238,7 +239,7 @@ export const OrganizationProvider = ({ children }: { children: ReactNode }) => {
         }
         return {
           success: false,
-          error: message || error?.message || 'Erreur lors de la création de l’entreprise',
+          error: message || errorMessage(error, 'Erreur lors de la création de l’entreprise'),
         };
       }
 
@@ -251,8 +252,8 @@ export const OrganizationProvider = ({ children }: { children: ReactNode }) => {
         organization: data?.organization as Organization | undefined,
         temporaryPassword: data?.temporaryPassword ?? null,
       };
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'Erreur réseau' };
+    } catch (err) {
+      return { success: false, error: errorMessage(err, 'Erreur réseau') };
     }
   };
 
