@@ -80,3 +80,13 @@ describe('computeReportSha256 (scellement quantro-pv-v2)', () => {
     }
   });
 });
+
+describe('sha256OfBlob (empreinte du contenu des fichiers)', () => {
+  it('calcule l’empreinte SHA-256 standard du contenu binaire', async () => {
+    const { sha256OfBlob } = await import('@/lib/probativeUtils');
+    const blob = { arrayBuffer: async () => new TextEncoder().encode('abc').buffer } as unknown as Blob;
+    expect(await sha256OfBlob(blob)).toBe(
+      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+    );
+  });
+});

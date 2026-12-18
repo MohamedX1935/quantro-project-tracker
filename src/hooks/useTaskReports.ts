@@ -12,7 +12,7 @@ import {
   type ReportChecklistItem,
   type ReviewStatus,
 } from '@/lib/reportFormatters';
-import { computeReportSha256 } from '@/lib/probativeUtils';
+import { sha256OfBlob } from '@/lib/probativeUtils';
 import {
   parseTechnicalReadings,
   type TechnicalReadingItem,
@@ -52,6 +52,9 @@ export interface TaskReport {
   signed_longitude: number | null;
   signed_accuracy_m: number | null;
   integrity_sha256: string | null;
+  integrity_schema: string | null;
+  client_signature_sha256: string | null;
+  signature_captured_offline: boolean;
   sealed_at: string | null;
   stamped_pv_path: string | null;
   stamped_pv_name: string | null;
@@ -121,6 +124,8 @@ export interface CreateReportInput {
   client_signer_role?: string;
   client_signer_email?: string;
   client_signature_path?: string;
+  client_signature_sha256?: string;
+  signature_captured_offline?: boolean;
   client_signed_at?: string;
   client_consent_accepted?: boolean;
   signed_latitude?: number | null;
@@ -263,6 +268,9 @@ export const useTaskReports = () => {
           signed_longitude: row.signed_longitude !== null ? Number(row.signed_longitude) : null,
           signed_accuracy_m: row.signed_accuracy_m !== null ? Number(row.signed_accuracy_m) : null,
           integrity_sha256: row.integrity_sha256,
+          integrity_schema: row.integrity_schema ?? null,
+          client_signature_sha256: row.client_signature_sha256 ?? null,
+          signature_captured_offline: Boolean(row.signature_captured_offline),
           sealed_at: row.sealed_at,
           stamped_pv_path: row.stamped_pv_path,
           stamped_pv_name: row.stamped_pv_name,
@@ -367,33 +375,6 @@ export const useTaskReports = () => {
       ? reportData.client_signed_at || new Date().toISOString()
       : null;
 
-    const sha256 = await computeReportSha256({
-      task_id: reportData.task_id,
-      employee_id: user.id,
-      summary: reportData.summary,
-      difficulties: reportData.difficulties,
-      solutions: reportData.solutions,
-      recommendations: reportData.recommendations,
-      time_spent: parsedTime,
-      arrival_time: arrivalTime,
-      departure_time: departureTime,
-      technical_readings: technicalReadings,
-      quality_rating: reportData.quality_rating,
-      delivery_status: deliveryStatus,
-      location: reportData.location,
-      checklist,
-      attachments,
-      review_status: 'en_attente',
-      client_signer_name: reportData.client_signer_name,
-      client_signer_role: reportData.client_signer_role,
-      client_signer_email: reportData.client_signer_email,
-      client_signature_path: reportData.client_signature_path,
-      client_signed_at: signedAt,
-      client_consent_accepted: Boolean(reportData.client_consent_accepted),
-      signed_latitude: reportData.signed_latitude,
-      signed_longitude: reportData.signed_longitude,
-    });
-
     const insertData = {
       task_id: reportData.task_id,
       employee_id: user.id,
@@ -415,13 +396,14 @@ export const useTaskReports = () => {
       client_signer_role: reportData.client_signer_role?.trim() || null,
       client_signer_email: reportData.client_signer_email?.trim().toLowerCase() || null,
       client_signature_path: reportData.client_signature_path || null,
+      client_signature_sha256: reportData.client_signature_sha256 || null,
+      signature_captured_offline: Boolean(reportData.signature_captured_offline),
       client_signed_at: signedAt,
       client_consent_accepted: Boolean(reportData.client_consent_accepted),
       signed_latitude: reportData.signed_latitude ?? null,
       signed_longitude: reportData.signed_longitude ?? null,
       signed_accuracy_m: reportData.signed_accuracy_m ?? null,
-      integrity_sha256: sha256,
-      sealed_at: hasClientSig ? signedAt : null,
+      // integrity_sha256 et sealed_at sont calculés par la base (scellement quantro-pv-v3)
     };
 
     const { data, error: insertError } = await supabase
@@ -510,33 +492,6 @@ export const useTaskReports = () => {
       reportData.technical_readings ?? existing?.technical_readings ?? []
     ).filter((r) => r.label.trim() || r.value.trim() || r.reference_sn.trim());
 
-    const sha256 = await computeReportSha256({
-      task_id: reportData.task_id || existing?.task_id || '',
-      employee_id: existing?.employee_id || user.id,
-      summary: reportData.summary || existing?.summary || '',
-      difficulties: reportData.difficulties ?? existing?.difficulties,
-      solutions: reportData.solutions ?? existing?.solutions,
-      recommendations: reportData.recommendations ?? existing?.recommendations,
-      time_spent: parsedTime,
-      arrival_time: arrivalTime,
-      departure_time: departureTime,
-      technical_readings: technicalReadings,
-      quality_rating: reportData.quality_rating ?? existing?.quality_rating,
-      delivery_status: reportData.delivery_status ?? existing?.delivery_status ?? 'conforme',
-      location: reportData.location ?? existing?.location,
-      checklist: reportData.checklist ?? existing?.checklist ?? [],
-      attachments: reportData.attachments ?? existing?.attachments ?? [],
-      review_status: 'en_attente',
-      client_signer_name: signerName,
-      client_signer_role: signerRole,
-      client_signer_email: signerEmail,
-      client_signature_path: sigPath,
-      client_signed_at: signedAt,
-      client_consent_accepted: consent,
-      signed_latitude: lat,
-      signed_longitude: lng,
-    });
-
     const { data, error: updateError } = await supabase
       .from('task_reports')
       .update({
@@ -563,8 +518,12 @@ export const useTaskReports = () => {
         signed_latitude: lat,
         signed_longitude: lng,
         signed_accuracy_m: acc,
-        integrity_sha256: sha256,
-        sealed_at: sigPath ? existing?.sealed_at || signedAt : existing?.sealed_at || null,
+        ...(hasNewSig
+          ? {
+              client_signature_sha256: reportData.client_signature_sha256 || null,
+              signature_captured_offline: Boolean(reportData.signature_captured_offline),
+            }
+          : {}),
       })
       .eq('id', reportId)
       .select()
@@ -590,53 +549,6 @@ export const useTaskReports = () => {
 
     const now = new Date().toISOString();
 
-    // Récupérer la ligne courante pour recalculer l'empreinte SHA-256 de scellement
-    const { data: currentRow } = await supabase
-      .from('task_reports')
-      .select('*')
-      .eq('id', reportId)
-      .maybeSingle();
-
-    let sha256 = currentRow?.integrity_sha256 ?? null;
-    let sealedAt = currentRow?.sealed_at ?? null;
-
-    if (currentRow) {
-      sha256 = await computeReportSha256({
-        task_id: currentRow.task_id,
-        employee_id: currentRow.employee_id,
-        summary: currentRow.summary,
-        difficulties: currentRow.difficulties,
-        solutions: currentRow.solutions,
-        recommendations: currentRow.recommendations,
-        time_spent: currentRow.time_spent,
-        arrival_time: currentRow.arrival_time,
-        departure_time: currentRow.departure_time,
-        technical_readings: parseTechnicalReadings(currentRow.technical_readings),
-        quality_rating: currentRow.quality_rating,
-        delivery_status: currentRow.delivery_status,
-        location: currentRow.location,
-        checklist: parseChecklist(currentRow.checklist),
-        attachments: parseAttachments(currentRow.attachments),
-        review_status: status,
-        reviewed_by: user.id,
-        reviewed_at: now,
-        client_signer_name: currentRow.client_signer_name,
-        client_signer_role: currentRow.client_signer_role,
-        client_signer_email: currentRow.client_signer_email,
-        client_signature_path: currentRow.client_signature_path,
-        client_signed_at: currentRow.client_signed_at,
-        client_consent_accepted: Boolean(currentRow.client_consent_accepted),
-        signed_latitude: currentRow.signed_latitude,
-        signed_longitude: currentRow.signed_longitude,
-      });
-
-      if (status === 'valide') {
-        sealedAt = currentRow.sealed_at || now;
-      } else if (!currentRow.client_signature_path) {
-        sealedAt = null;
-      }
-    }
-
     const { error: reviewError } = await supabase
       .from('task_reports')
       .update({
@@ -644,8 +556,6 @@ export const useTaskReports = () => {
         reviewed_by: user.id,
         reviewed_at: now,
         reviewer_comment: status === 'valide' ? null : comment?.trim() || null,
-        integrity_sha256: sha256,
-        sealed_at: sealedAt,
       })
       .eq('id', reportId);
 
@@ -713,64 +623,26 @@ export const useTaskReports = () => {
     }
 
     const signedAt = new Date().toISOString();
+    const signatureSha256 = await sha256OfBlob(input.signatureBlob);
 
-    const { data: currentRow, error: fetchErr } = await supabase
-      .from('task_reports')
-      .select('*')
-      .eq('id', reportId)
-      .single();
-
-    if (fetchErr || !currentRow) {
-      throw new Error('Rapport introuvable pour le scellement.');
-    }
-
-    const sha256 = await computeReportSha256({
-      task_id: currentRow.task_id,
-      employee_id: currentRow.employee_id,
-      summary: currentRow.summary,
-      difficulties: currentRow.difficulties,
-      solutions: currentRow.solutions,
-      recommendations: currentRow.recommendations,
-      time_spent: currentRow.time_spent,
-      arrival_time: currentRow.arrival_time,
-      departure_time: currentRow.departure_time,
-      technical_readings: parseTechnicalReadings(currentRow.technical_readings),
-      quality_rating: currentRow.quality_rating,
-      delivery_status: currentRow.delivery_status,
-      location: currentRow.location,
-      checklist: parseChecklist(currentRow.checklist),
-      attachments: parseAttachments(currentRow.attachments),
-      review_status: currentRow.review_status,
-      reviewed_by: currentRow.reviewed_by,
-      reviewed_at: currentRow.reviewed_at,
-      client_signer_name: input.signerName.trim(),
-      client_signer_role: input.signerRole.trim(),
-      client_signer_email: input.signerEmail?.trim().toLowerCase() || null,
-      client_signature_path: sigPath,
-      client_signed_at: signedAt,
-      client_consent_accepted: Boolean(input.consentAccepted),
-      signed_latitude: input.latitude ?? null,
-      signed_longitude: input.longitude ?? null,
-    });
-
-    const sealedAt = currentRow.sealed_at || signedAt;
-
-    const { error: updateErr } = await supabase
+    // Le scellement (empreinte + date) est calculé par la base et relu ici
+    const { data: sealedRow, error: updateErr } = await supabase
       .from('task_reports')
       .update({
         client_signer_name: input.signerName.trim(),
         client_signer_role: input.signerRole.trim(),
         client_signer_email: input.signerEmail?.trim().toLowerCase() || null,
         client_signature_path: sigPath,
+        client_signature_sha256: signatureSha256,
         client_signed_at: signedAt,
         client_consent_accepted: Boolean(input.consentAccepted),
         signed_latitude: input.latitude ?? null,
         signed_longitude: input.longitude ?? null,
         signed_accuracy_m: input.accuracy ?? null,
-        integrity_sha256: sha256,
-        sealed_at: sealedAt,
       })
-      .eq('id', reportId);
+      .eq('id', reportId)
+      .select('client_signed_at, integrity_sha256, sealed_at')
+      .single();
 
     if (updateErr) {
       console.error('Error recording client signature:', updateErr);
@@ -782,9 +654,9 @@ export const useTaskReports = () => {
 
     return {
       client_signature_path: sigPath,
-      client_signed_at: signedAt,
-      integrity_sha256: sha256,
-      sealed_at: sealedAt,
+      client_signed_at: sealedRow?.client_signed_at ?? signedAt,
+      integrity_sha256: sealedRow?.integrity_sha256 ?? '',
+      sealed_at: sealedRow?.sealed_at ?? signedAt,
     };
   };
 
@@ -820,6 +692,7 @@ export const useTaskReports = () => {
       .update({
         stamped_pv_path: filePath,
         stamped_pv_name: file.name,
+        stamped_pv_sha256: await sha256OfBlob(file),
         stamped_pv_uploaded_at: uploadedAt,
       })
       .eq('id', reportId);
@@ -845,6 +718,7 @@ export const useTaskReports = () => {
 
     let attachmentPath: string | null = null;
     let attachmentName: string | null = null;
+    let attachmentSha256: string | null = null;
 
     if (input.file) {
       const cleanName = input.file.name
@@ -861,6 +735,7 @@ export const useTaskReports = () => {
         throw new Error('Impossible de téléverser la preuve de levée de réserves.');
       }
       attachmentName = input.file.name;
+      attachmentSha256 = await sha256OfBlob(input.file);
     }
 
     const liftedAt = new Date().toISOString();
@@ -875,6 +750,7 @@ export const useTaskReports = () => {
           ? {
               reserve_lift_attachment_path: attachmentPath,
               reserve_lift_attachment_name: attachmentName,
+              reserve_lift_attachment_sha256: attachmentSha256,
             }
           : {}),
       })

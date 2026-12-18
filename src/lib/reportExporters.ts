@@ -901,7 +901,9 @@ export async function exportReportToPdf(
         : 'Non signé sur écran (parcours cachet humide disponible)',
       'Horodatage & Position signature',
       report.client_signed_at
-        ? `${formatUtcIso(report.client_signed_at)} · ${gpsAuditStr}`
+        ? `${formatUtcIso(report.client_signed_at)}${
+            report.signature_captured_offline ? ' (saisie hors ligne)' : ''
+          } · ${gpsAuditStr}`
         : '—',
     ],
     [
@@ -951,7 +953,13 @@ export async function exportReportToPdf(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.5);
   doc.setTextColor(110, 105, 99);
-  doc.text('EMPREINTE CRYPTOGRAPHIQUE D’INTÉGRITÉ SHA-256 (WEB CRYPTO) :', margin + 3, cy + 4.5);
+  const hashLabel =
+    report.integrity_schema === 'quantro-pv-v3'
+      ? 'EMPREINTE D’INTÉGRITÉ SHA-256 (SCELLEMENT SERVEUR · QUANTRO-PV-V3) :'
+      : report.integrity_sha256
+      ? 'EMPREINTE D’INTÉGRITÉ SHA-256 (WEB CRYPTO · QUANTRO-PV-V2) :'
+      : 'EMPREINTE SHA-256 INDICATIVE (BROUILLON NON SCELLÉ) :';
+  doc.text(hashLabel, margin + 3, cy + 4.5);
 
   doc.setFont('courier', 'bold');
   doc.setFontSize(8);
