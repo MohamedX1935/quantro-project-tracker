@@ -459,13 +459,8 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
           ? `Le rapport ${report.reference_code || ""} porte le visa direction (SHA-256) et la tâche est clôturée.`
           : `Le rapport ${report.reference_code || ""} porte désormais le visa de la direction.`,
       });
-    } else {
-      toast({
-        title: "Erreur",
-        description: "Impossible de valider ce rapport.",
-        variant: "destructive",
-      });
     }
+    // En cas d'échec, le message précis est déjà affiché par useTaskReports
   };
 
   const handleCloseTaskOnly = async (report: TaskReport) => {
@@ -478,13 +473,8 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
         title: "Tâche clôturée",
         description: `La tâche « ${report.task?.title || ""} » a été clôturée.`,
       });
-    } else {
-      toast({
-        title: "Erreur",
-        description: "Impossible de clôturer la tâche.",
-        variant: "destructive",
-      });
     }
+    // En cas d'échec, le message précis est déjà affiché par useTaskReports
   };
 
   const handleRequestRevision = async (report: TaskReport) => {

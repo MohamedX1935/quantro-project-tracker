@@ -1,3 +1,4 @@
+import { describeDbError } from "@/lib/dbErrors";
 import { reportFileProblem } from "@/lib/validators";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -158,6 +159,7 @@ const TaskReportDialog = ({
   );
 
   const legacyDraftKey = taskId ? `quantro_report_draft_${taskId}` : null;
+  const draftOwnerId = user?.id ?? "";
 
   // Écouter l'état de connectivité réseau en temps réel
   useEffect(() => {
@@ -217,7 +219,7 @@ const TaskReportDialog = ({
     setExistingAttachments([]);
 
     const initDraftOrDefaults = async () => {
-      const idbDraft = await loadOfflineDraft(taskId);
+      const idbDraft = await loadOfflineDraft(draftOwnerId, taskId);
       if (cancelled) return;
 
       if (idbDraft) {
@@ -295,7 +297,7 @@ const TaskReportDialog = ({
     return () => {
       cancelled = true;
     };
-  }, [open, taskId, existingReport, inheritedSectorPack, projectLocation]);
+  }, [open, taskId, existingReport, inheritedSectorPack, projectLocation, draftOwnerId]);
 
   // Sauvegarde continue automatique dans IndexedDB (texte + photos incluses)
   useEffect(() => {
@@ -319,7 +321,7 @@ const TaskReportDialog = ({
         minute: "2-digit",
       });
 
-      saveOfflineDraft({
+      saveOfflineDraft(draftOwnerId, {
         taskId,
         savedAtIso: new Date().toISOString(),
         savedAtLabel: nowLabel,
@@ -362,6 +364,7 @@ const TaskReportDialog = ({
   }, [
     open,
     taskId,
+    draftOwnerId,
     existingReport,
     sectorPack,
     arrivalTime,
@@ -614,7 +617,7 @@ const TaskReportDialog = ({
         minute: "2-digit",
       });
 
-      await saveOfflineDraft({
+      await saveOfflineDraft(draftOwnerId, {
         taskId,
         savedAtIso: new Date().toISOString(),
         savedAtLabel: nowLabel,
@@ -812,7 +815,7 @@ const TaskReportDialog = ({
 
       await onComplete(reportPayload, existingReport?.id);
 
-      await deleteOfflineDraft(taskId);
+      await deleteOfflineDraft(draftOwnerId, taskId);
       if (legacyDraftKey) {
         localStorage.removeItem(legacyDraftKey);
       }
@@ -820,11 +823,13 @@ const TaskReportDialog = ({
       onOpenChange(false);
     } catch (err: any) {
       console.error("Erreur soumission rapport:", err);
-      if (err?.code === "42501" || err?.code === "22007") {
-        // Refus métier de la base (PV scellé, droits) : ce n'est pas un problème de réseau
+      if (typeof err?.code === "string" && err.code.length > 0) {
+        // Refus de la base (PV scellé, droits, format, quota) : ce n'est pas un problème de réseau,
+        // garder le brouillon hors ligne ne servirait à rien.
         toast({
           title: "Modification refusée",
-          description: err.message,
+          description:
+            err.code === "42501" || err.code === "22007" ? err.message : describeDbError(err),
           variant: "destructive",
         });
         return;

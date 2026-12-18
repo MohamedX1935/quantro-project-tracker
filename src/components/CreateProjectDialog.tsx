@@ -134,13 +134,8 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
       setPoNumber("");
       setSelectedEmployees([]);
       onOpenChange(false);
-    } else {
-      toast({
-        title: "Erreur",
-        description: "Impossible de créer le projet. Veuillez réessayer.",
-        variant: "destructive",
-      });
     }
+    // En cas d'échec, le message précis est affiché par ProjectContext
 
     setIsCreating(false);
   };

@@ -156,7 +156,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         activeOrgId,
         setActiveOrgId,
         login: loginUser,
-        logout: logoutUser,
+        logout: async () => {
+          if (typeof window !== 'undefined') {
+            window.localStorage.removeItem(ROOT_ACTIVE_ORG_STORAGE_KEY);
+          }
+          setRootSelectedOrgId(null);
+          await logoutUser();
+        },
         createUser: scopedCreateUser,
         createUserDetailed: scopedCreateUserDetailed,
         deleteUser,

@@ -13,6 +13,7 @@ import {
   type ReviewStatus,
 } from '@/lib/reportFormatters';
 import { sha256OfBlob } from '@/lib/probativeUtils';
+import { describeDbError, reportDbError } from '@/lib/dbErrors';
 import {
   parseTechnicalReadings,
   type TechnicalReadingItem,
@@ -547,55 +548,31 @@ export const useTaskReports = () => {
   ): Promise<boolean> => {
     if (!user) return false;
 
-    const now = new Date().toISOString();
-
-    const { error: reviewError } = await supabase
-      .from('task_reports')
-      .update({
-        review_status: status,
-        reviewed_by: user.id,
-        reviewed_at: now,
-        reviewer_comment: status === 'valide' ? null : comment?.trim() || null,
-      })
-      .eq('id', reportId);
+    // Validation et clôture (ou réouverture) dans une seule transaction côté base
+    const { error: reviewError } = await supabase.rpc('review_task_report', {
+      p_report_id: reportId,
+      p_status: status,
+      p_comment: status === 'valide' ? null : comment?.trim() || null,
+      p_close_task: Boolean(options?.closeTask),
+    });
 
     if (reviewError) {
-      console.error('Error reviewing task report:', reviewError);
+      reportDbError(
+        status === 'valide' ? 'Validation impossible' : 'Demande de complément impossible',
+        reviewError
+      );
       return false;
-    }
-
-    // Synchroniser la clôture de la tâche associée si demandé ou en cas de demande de complément
-    if (options?.taskId) {
-      if (status === 'valide' && options.closeTask) {
-        const { error: closeError } = await supabase
-          .from('project_tasks')
-          .update({
-            closed_by_admin: true,
-            updated_at: now,
-          })
-          .eq('id', options.taskId);
-
-        if (closeError) {
-          console.error('Error closing task alongside report validation:', closeError);
-        }
-      } else if (status === 'revision_demandee') {
-        const { error: reopenError } = await supabase
-          .from('project_tasks')
-          .update({
-            closed_by_admin: false,
-            updated_at: now,
-          })
-          .eq('id', options.taskId);
-
-        if (reopenError) {
-          console.error('Error reopening task on revision request:', reopenError);
-        }
-      }
     }
 
     await fetchTaskReports();
     notifyStatsChanged();
     return true;
+  };
+
+  /** Supprime un fichier téléversé que la base a refusé de rattacher (évite les fichiers orphelins). */
+  const removeOrphanFile = async (path: string) => {
+    const { error: removeError } = await supabase.storage.from('task-reports').remove([path]);
+    if (removeError) console.warn('Fichier orphelin non supprimé :', path, removeError);
   };
 
   const recordClientSignature = async (
@@ -646,7 +623,8 @@ export const useTaskReports = () => {
 
     if (updateErr) {
       console.error('Error recording client signature:', updateErr);
-      throw new Error(updateErr.message || 'Impossible de sceller la signature sur ce rapport.');
+      await removeOrphanFile(sigPath);
+      throw new Error(describeDbError(updateErr, 'Impossible de sceller la signature sur ce rapport.'));
     }
 
     await fetchTaskReports();
@@ -699,7 +677,8 @@ export const useTaskReports = () => {
 
     if (updateError) {
       console.error('Error linking stamped PV:', updateError);
-      throw new Error('Impossible d’associer le PV cacheté au rapport.');
+      await removeOrphanFile(filePath);
+      throw new Error(describeDbError(updateError, 'Impossible d’associer le PV cacheté au rapport.'));
     }
 
     await fetchTaskReports();
@@ -758,7 +737,8 @@ export const useTaskReports = () => {
 
     if (updateErr) {
       console.error('Error lifting reserves:', updateErr);
-      throw new Error(updateErr.message || 'Impossible d’enregistrer la levée de réserves.');
+      if (attachmentPath) await removeOrphanFile(attachmentPath);
+      throw new Error(describeDbError(updateErr, 'Impossible d’enregistrer la levée de réserves.'));
     }
 
     await fetchTaskReports();
@@ -778,7 +758,7 @@ export const useTaskReports = () => {
       .eq('id', taskId);
 
     if (closeError) {
-      console.error('Error closing task:', closeError);
+      reportDbError('Clôture impossible', closeError);
       return false;
     }
 

@@ -17,6 +17,7 @@ import {
   Building2,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { useSafeLogout } from "@/hooks/useSafeLogout";
 import { useAdminStats } from "@/hooks/useAdminStats";
 import { AppShell, type NavItem } from "@/components/AppShell";
 
@@ -98,7 +99,8 @@ const VALID_ADMIN_TABS = [
 const VALID_EMPLOYEE_TABS = ["tasks", "extensions", "reports"] as const;
 
 const Index = () => {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
+  const { requestLogout, logoutDialog } = useSafeLogout();
   const { stats, isLoading: statsLoading, refreshStats } = useAdminStats();
   const [searchParams, setSearchParams] = useSearchParams();
   const [lastUpdated, setLastUpdated] = useState(() => new Date());
@@ -175,7 +177,7 @@ const Index = () => {
     return (
       <AppShell
         user={user}
-        onLogout={logout}
+        onLogout={requestLogout}
         navItems={employeeNav}
         activeNavId={employeeTab}
         onSelectNav={(id) => setEmployeeTab(id as "tasks" | "extensions" | "reports")}
@@ -183,6 +185,7 @@ const Index = () => {
         pageSubtitle={meta.subtitle}
       >
         <EmployeeTasks controlledTab={employeeTab} onTabChange={setEmployeeTab} />
+        {logoutDialog}
       </AppShell>
     );
   }
@@ -223,7 +226,7 @@ const Index = () => {
   return (
     <AppShell
       user={user}
-      onLogout={logout}
+      onLogout={requestLogout}
       navItems={adminNav}
       activeNavId={activeTab}
       onSelectNav={setActiveTab}
@@ -445,6 +448,7 @@ const Index = () => {
       {activeTab === "organizations" && user.role === "root" && (
         <OrganizationsManager onSwitchedOrganization={() => setActiveTab("dashboard")} />
       )}
+      {logoutDialog}
     </AppShell>
   );
 };
