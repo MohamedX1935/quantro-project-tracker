@@ -1,4 +1,7 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { usePageTitle } from "@/hooks/usePageTitle";
+import { errorMessage } from "@/lib/dbErrors";
+import { ICE_ERROR_MESSAGE, isValidIce, normalizeIce } from "@/lib/validators";
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -13,22 +16,36 @@ import {
 } from "@/components/ui/dialog";
 import { Calendar, MapPin, Users, User, Plus, X, ArrowLeft, Check, Loader2, Pencil, Clock, Eye } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
-import { useAuth } from "@/contexts/AuthContext";
+import { useAuth, type User as AppUser } from "@/contexts/AuthContext";
+import type { Tables } from "@/integrations/supabase/types";
 import { useProjects } from "@/contexts/ProjectContext";
 import { useTaskReports } from "@/hooks/useTaskReports";
 import { supabase } from "@/integrations/supabase/client";
 import ProjectTaskActions from "@/components/ProjectTaskActions";
 import { EmployeeSpecialtyPicker } from "@/components/EmployeeSpecialtyPicker";
 
+type ProjectTaskRow = Tables<"project_tasks"> & {
+  assignee?: AppUser | null;
+  assigned_by_user?: { first_name: string | null; last_name: string | null; username: string } | null;
+};
+
+type NewTaskInput = {
+  title: FormDataEntryValue | null;
+  description: FormDataEntryValue | null;
+  assignee: AppUser | null;
+  priority: FormDataEntryValue | null;
+  deadline: FormDataEntryValue | null;
+};
+
 const ProjectDetails = () => {
   const { projectId } = useParams();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [assignedEmployees, setAssignedEmployees] = useState<any[]>([]);
-  const [projectTasks, setProjectTasks] = useState<any[]>([]);
+  const [assignedEmployees, setAssignedEmployees] = useState<AppUser[]>([]);
+  const [projectTasks, setProjectTasks] = useState<ProjectTaskRow[]>([]);
   const [pendingExtensionsByTask, setPendingExtensionsByTask] = useState<Record<string, { requested_extension: string | null }>>({});
   const [showCreateTask, setShowCreateTask] = useState(false);
-  const [editingTask, setEditingTask] = useState<any | null>(null);
+  const [editingTask, setEditingTask] = useState<ProjectTaskRow | null>(null);
   const [taskEditForm, setTaskEditForm] = useState({
     title: "",
     description: "",
@@ -55,7 +72,7 @@ const ProjectDetails = () => {
     tabFromUrl && ['overview', 'team', 'tasks'].includes(tabFromUrl)
       ? tabFromUrl
       : 'overview';
-  const setActiveTab = (tab: string) => {
+  const setActiveTab = useCallback((tab: string) => {
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -68,7 +85,7 @@ const ProjectDetails = () => {
       },
       { replace: true }
     );
-  };
+  }, [setSearchParams]);
   const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null);
   const lastFocusedTaskRef = useRef<string | null>(null);
   const { users, user } = useAuth();
@@ -93,6 +110,7 @@ const ProjectDetails = () => {
   const fromParam = searchParams.get('from');
 
   const project = projects.find(p => p.id === projectId);
+  usePageTitle(project?.name ?? "Projet");
   const canManage = Boolean(
     user && project && (user.role === 'root' || project.created_by === user.id)
   );
@@ -108,12 +126,6 @@ const ProjectDetails = () => {
     !assignedEmployees.find(emp => emp.id === user.id)
   );
 
-  // Charger les données du projet
-  useEffect(() => {
-    if (projectId) {
-      loadProjectData();
-    }
-  }, [projectId]);
 
   // Gérer l'ouverture automatique de l'onglet des tâches, le défilement et la mise en évidence
   useEffect(() => {
@@ -136,9 +148,9 @@ const ProjectDetails = () => {
         }, 3500);
       }
     }
-  }, [taskIdFromUrl, projectTasks]);
+  }, [taskIdFromUrl, projectTasks, setActiveTab]);
 
-  const loadProjectData = async () => {
+  const loadProjectData = useCallback(async () => {
     if (!projectId) return;
     
     setIsLoading(true);
@@ -207,9 +219,17 @@ const ProjectDetails = () => {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [projectId, users]);
 
-  const handleAssignEmployee = async (employee: any) => {
+  // Charger les données du projet (et les recharger quand la liste des comptes arrive,
+  // sinon l'équipe affectée restait vide au premier affichage)
+  useEffect(() => {
+    if (projectId) {
+      loadProjectData();
+    }
+  }, [projectId, loadProjectData]);
+
+  const handleAssignEmployee = async (employee: AppUser) => {
     if (!projectId) return;
     const displayName =
       employee.firstName && employee.lastName
@@ -333,6 +353,11 @@ const ProjectDetails = () => {
       return;
     }
 
+    if (!isValidIce(editForm.client_ice)) {
+      toast({ title: "ICE client invalide", description: ICE_ERROR_MESSAGE, variant: "destructive" });
+      return;
+    }
+
     setIsSaving(true);
     const success = await updateProject(projectId, {
       name: editForm.name.trim(),
@@ -341,7 +366,7 @@ const ProjectDetails = () => {
       priority: editForm.priority,
       location: editForm.location.trim(),
       client_name: editForm.client_name.trim() || null,
-      client_ice: editForm.client_ice.trim() || null,
+      client_ice: normalizeIce(editForm.client_ice),
       po_number: editForm.po_number.trim() || null,
     });
     setIsSaving(false);
@@ -352,16 +377,10 @@ const ProjectDetails = () => {
         title: "Projet mis à jour",
         description: "Les informations clés du projet ont été enregistrées.",
       });
-    } else {
-      toast({
-        title: "Erreur",
-        description: "Impossible de mettre à jour le projet.",
-        variant: "destructive",
-      });
     }
   };
 
-  const handleCreateTask = async (taskData: any) => {
+  const handleCreateTask = async (taskData: NewTaskInput) => {
     if (!projectId) return;
 
     const rawDeadline = taskData.deadline ? String(taskData.deadline).trim() : null;
@@ -386,7 +405,7 @@ const ProjectDetails = () => {
           assignee_id: taskData.assignee?.id || null,
           assigned_by: user?.id || null,
           status: "En cours",
-          priority: taskData.priority || "moyenne",
+          priority: taskData.priority ? String(taskData.priority) : "moyenne",
           deadline: rawDeadline,
         })
         .select()
@@ -419,7 +438,7 @@ const ProjectDetails = () => {
     }
   };
 
-  const handleOpenEditTask = (task: any) => {
+  const handleOpenEditTask = (task: ProjectTaskRow) => {
     setEditingTask(task);
     setTaskEditForm({
       title: task.title || "",
@@ -488,11 +507,11 @@ const ProjectDetails = () => {
         title: "Tâche mise à jour",
         description: `La tâche « ${updated.title} » a été enregistrée.`,
       });
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error updating task:', error);
       toast({
         title: "Erreur",
-        description: error?.message || "Impossible de mettre à jour la tâche.",
+        description: errorMessage(error, "Impossible de mettre à jour la tâche."),
         variant: "destructive",
       });
     } finally {

@@ -126,9 +126,13 @@ export function computeScheduleVariance(
   completedAt: string | Date
 ): { label: string; badgeClass: string } | null {
   if (!deadline) return null;
-  const due = new Date(`${deadline.slice(0, 10)}T23:59:59`);
+  // Écart en jours calendaires (heure locale) : terminer le jour de l'échéance = « Dans les délais ».
+  const [y, m, d] = deadline.slice(0, 10).split('-').map(Number);
   const done = new Date(completedAt);
-  const diffDays = Math.floor((done.getTime() - due.getTime()) / (1000 * 60 * 60 * 24));
+  if (!y || !m || !d || Number.isNaN(done.getTime())) return null;
+  const dueDay = Date.UTC(y, m - 1, d);
+  const doneDay = Date.UTC(done.getFullYear(), done.getMonth(), done.getDate());
+  const diffDays = Math.round((doneDay - dueDay) / (1000 * 60 * 60 * 24));
 
   if (diffDays <= 0) {
     return {

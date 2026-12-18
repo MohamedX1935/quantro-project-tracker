@@ -1,5 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import type { TablesInsert } from '@/integrations/supabase/types';
+import { reportDbError } from '@/lib/dbErrors';
 import { useAuth } from '@/contexts/AuthContext';
 import { notifyStatsChanged } from '@/hooks/useAdminStats';
 import { normalizeSectorPackId, SECTOR_PACKS } from '@/lib/sectorPacks';
@@ -112,7 +114,7 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
 
     try {
       const packId = normalizeSectorPackId(projectData.sector_pack);
-      const newProject: any = {
+      const newProject: TablesInsert<'projects'> = {
         name: projectData.name.trim(),
         description: projectData.description.trim(),
         deadline: projectData.deadline,
@@ -135,8 +137,7 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
         .single();
 
       if (insertError || !created) {
-        console.error('Error creating project:', insertError);
-        setError('Erreur lors de la création du projet: ' + (insertError?.message ?? ''));
+        reportDbError('Création du projet impossible', insertError);
         return false;
       }
 
@@ -150,7 +151,11 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
           .insert(assignments);
 
         if (assignError) {
-          console.error('Error assigning employees to new project:', assignError);
+          reportDbError(
+            'Projet créé, mais équipe non affectée',
+            assignError,
+            'Ajoutez les collaborateurs depuis la fiche du projet.'
+          );
         }
       }
 
@@ -188,7 +193,11 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
           .insert(tasksPayload);
 
         if (tasksErr) {
-          console.error('Error generating sector milestone tasks:', tasksErr);
+          reportDbError(
+            'Projet créé, mais jalons non générés',
+            tasksErr,
+            'Créez les tâches manuellement depuis la fiche du projet.'
+          );
         }
       }
 
@@ -196,8 +205,7 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
       notifyStatsChanged();
       return true;
     } catch (err) {
-      console.error('Error creating project:', err);
-      setError('Erreur lors de la création du projet.');
+      reportDbError('Création du projet impossible', err as Error);
       return false;
     }
   };
@@ -224,16 +232,14 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
         .single();
 
       if (updateError || !data) {
-        console.error('Error updating project:', updateError);
-        setError('Erreur lors de la mise à jour du projet: ' + (updateError?.message ?? ''));
+        reportDbError('Mise à jour du projet impossible', updateError);
         return false;
       }
 
       setProjects((prev) => prev.map((p) => (p.id === projectId ? (data as Project) : p)));
       return true;
     } catch (err) {
-      console.error('Error updating project:', err);
-      setError('Erreur lors de la mise à jour du projet.');
+      reportDbError('Mise à jour du projet impossible', err as Error);
       return false;
     }
   };
@@ -246,16 +252,14 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
         .eq('id', projectId);
 
       if (deleteError) {
-        console.error('Error deleting project:', deleteError);
-        setError('Erreur lors de la suppression du projet: ' + deleteError.message);
+        reportDbError('Suppression du projet impossible', deleteError);
         return false;
       }
 
       await refreshProjects();
       return true;
     } catch (err) {
-      console.error('Error deleting project:', err);
-      setError('Erreur lors de la suppression du projet.');
+      reportDbError('Suppression du projet impossible', err as Error);
       return false;
     }
   };

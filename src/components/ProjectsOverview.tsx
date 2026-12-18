@@ -205,12 +205,6 @@ const ProjectsOverview = () => {
         description: `Le projet « ${projectToDelete.name} » a été supprimé avec succès.`,
       });
       setProjectToDelete(null);
-    } else {
-      toast({
-        title: "Erreur",
-        description: "Une erreur est survenue lors de la suppression du projet.",
-        variant: "destructive",
-      });
     }
   };
 
@@ -303,7 +297,7 @@ const ProjectsOverview = () => {
             </SelectContent>
           </Select>
 
-          <Select value={sortBy} onValueChange={(v) => setSortBy(v as any)}>
+          <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>
             <SelectTrigger className="h-9 rounded-[5px] border-[#D6D1C7] text-xs">
               <SelectValue placeholder="Trier par" />
             </SelectTrigger>

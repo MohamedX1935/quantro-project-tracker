@@ -1,14 +1,3 @@
-User-agent: Googlebot
-Allow: /
-
-User-agent: Bingbot
-Allow: /
-
-User-agent: Twitterbot
-Allow: /
-
-User-agent: facebookexternalhit
-Allow: /
-
+# Quantro est une application privée (espace client derrière connexion) : rien à indexer.
 User-agent: *
-Allow: /
+Disallow: /

@@ -35,6 +35,14 @@ All migrations live in `supabase/migrations/` in chronological order:
 2. `20261204223500_multi_tenant_white_label_daf.sql` — `organizations` table, `organization_id` across all 6 tables, RLS tenant isolation, `org-assets` bucket, DAF fields on `projects` (`client_name`, `client_ice`, `po_number`).
 3. `20261205000500_sprint2_probative_signature_stamp_audit.sql` — 14 probative columns on `task_reports` (client signature, consent, punctual GPS, `integrity_sha256`, `sealed_at`, `stamped_pv_*`), updated `guard_task_report_update()` and storage read policy.
 4. `20261205010000_sprint3_sector_packs_readings_reserves.sql` — `projects.sector_pack`, `task_reports.arrival_time`, `departure_time`, `technical_readings` (`jsonb`), and `reserve_lift*` columns.
+5. `20261218000100_reference_rls_policies.sql` — Politiques RLS de référence (remplace l'ensemble des politiques existantes de façon idempotente). Testées par `supabase/tests/*.sql` via `scripts/db-test.sh`.
+6. `20261218000200_tenant_hardening.sql` — Comptes suspendus bloqués côté base, garde-fous d'insertion multi-tenant, transfert au successeur lors d'une suppression d'utilisateur.
+7. `20261218000300_probative_integrity.sql` — Scellement SHA-256 calculé par la base (`quantro-pv-v3`, colonne `integrity_schema`), PV scellés immuables, journal `task_report_events`.
+8. `20261218000400_input_validation_rate_limits.sql` — Contraintes CHECK de longueur/format, `private.consume_rate_limit(key, max, window)`.
+9. `20261218000500_atomic_report_review.sql` — RPC `public.review_task_report(...)` et `public.decide_extension_request(...)` (SECURITY INVOKER, transactionnelles), trigger `task_reports_mark_task_done`.
+10. `20261218000600_client_reception_links.sql` — `organizations.reception_mode` (`souple`/`strict`), tables `reception_tokens` (haché, usage unique) et `client_receptions` (immuable), RPC `create_reception_link`, et `get_reception` / `submit_reception` accessibles à `anon`.
+
+> **Gotcha** : les migrations 5 à 10 contiennent des `DROP POLICY/TRIGGER IF EXISTS` idempotents. Les appliquer avec `supabase db push` (CLI) et non via `apply_migration`, qui annule les `DROP`. Toujours lancer `scripts/db-test.sh` avant.
 
 ### Roles & Security Helpers (`private` schema)
 - **Roles in `public.app_users.role`**: `'root'` (SaaS Super-Admin), `'admin'` (PME Director / Project Manager), `'employee'` (Field Technician / Collaborator).
@@ -62,6 +70,8 @@ Located at `supabase/functions/admin-users/index.ts`.
 - Verifies caller JWT and role (`admin` or `root`).
 - Enforces `organizations.max_users` quota (`8 / 25 / 60`) before creating users.
 - Supports `create`, `update`, `delete`, and `provision_organization` (`root` only: atomically creates organization + initial admin user).
+- Depuis le Lot 7 : validation zod de chaque action, mots de passe temporaires générés côté serveur (`app_metadata.must_change_password`), actions `reset_password` et `password_changed`, origines autorisées via `ALLOWED_ORIGINS` (ajouter `https://localhost,capacitor://localhost` pour les apps mobiles).
+- CI : `deno check --node-modules-dir=none supabase/functions/*/index.ts`.
 - Deploy command:
   ```powershell
   npx.cmd supabase functions deploy admin-users --project-ref esghduvpiqcuyqmnpfwg --no-verify-jwt --yes
@@ -80,12 +90,21 @@ Located at `supabase/functions/admin-users/index.ts`.
    - UTF-8 with BOM (`\uFEFF`), semicolon (`;`) delimiter, comma decimals for hours (`6,5`).
    - Format 15-digit Moroccan ICE values as `="00193746..."` so Excel preserves leading zeros without displaying a leading apostrophe or converting to scientific notation.
 4. **PWA Service Worker (`public/sw.js`)**:
+   - `public/sw.js` est un modèle : le plugin Vite `quantroServiceWorker()` y injecte `BUILD_ID` et la liste des fichiers du build (précache complet de l'app). Pas de `skipWaiting` automatique : la bannière `UpdateBanner` envoie `SKIP_WAITING` (`src/lib/pwa.ts`).
+   - Non enregistré dans les apps natives (`Capacitor.isNativePlatform()`).
    - Registered only in `import.meta.env.PROD`.
    - Strictly ignores non-GET and cross-origin requests (`url.origin !== self.location.origin`) so Supabase Auth, REST, and Storage calls are never cached or stale.
 5. **Real-Time Sidebar Badges**:
    - Call `notifyStatsChanged()` (from `src/hooks/useAdminStats.ts`) after any mutation affecting pending extensions, reports, tasks, or projects.
 
 ---
+
+## 4 bis. Apps mobiles (Capacitor)
+
+- `capacitor.config.ts` (appId `ma.quantro.app`, webDir `dist`), projets natifs `android/` et `ios/` (SPM).
+- Le CLI Capacitor 9 exige Node ≥ 24 : `npm run mobile:sync`, `mobile:android`, `mobile:ios`.
+- `VITE_PUBLIC_APP_URL` sert à construire les liens publics (réception client) depuis l'app native.
+- CI : job `android` (`cap sync android` + `./gradlew assembleDebug`, artefact `quantro-android-debug`).
 
 ## 5. Design System Reference
 

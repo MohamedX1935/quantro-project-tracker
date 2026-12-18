@@ -148,6 +148,7 @@ export type Database = {
           patente: string | null
           phone: string | null
           plan: string
+          reception_mode: string
           rc: string | null
           slug: string | null
           tax_id: string | null
@@ -170,6 +171,7 @@ export type Database = {
           patente?: string | null
           phone?: string | null
           plan?: string
+          reception_mode?: string
           rc?: string | null
           slug?: string | null
           tax_id?: string | null
@@ -191,6 +193,7 @@ export type Database = {
           patente?: string | null
           phone?: string | null
           plan?: string
+          reception_mode?: string
           rc?: string | null
           slug?: string | null
           tax_id?: string | null
@@ -386,6 +389,47 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      reception_tokens: {
+        Row: {
+          id: string
+          report_id: string
+          organization_id: string | null
+          purpose: string
+          token_hash: string
+          recipient_email: string | null
+          created_by: string | null
+          created_at: string
+          expires_at: string
+          used_at: string | null
+          revoked_at: string | null
+        }
+        Insert: never
+        Update: {
+          revoked_at?: string | null
+        }
+        Relationships: []
+      }
+      client_receptions: {
+        Row: {
+          id: string
+          token_id: string
+          report_id: string
+          organization_id: string | null
+          purpose: string
+          decision: string
+          signer_name: string
+          signer_role: string | null
+          signer_email: string | null
+          comment: string | null
+          report_integrity_sha256: string | null
+          received_at: string
+          user_agent: string | null
+          ip_address: string | null
+        }
+        Insert: never
+        Update: never
+        Relationships: []
       }
       task_reports: {
         Row: {
@@ -586,6 +630,48 @@ export type Database = {
           recomputed_sha256: string | null
           is_intact: boolean | null
         }[]
+      }
+      review_task_report: {
+        Args: {
+          p_report_id: string
+          p_status: string
+          p_comment?: string | null
+          p_close_task?: boolean
+        }
+        Returns: Database["public"]["Tables"]["task_reports"]["Row"]
+      }
+      decide_extension_request: {
+        Args: {
+          p_request_id: string
+          p_status: string
+          p_admin_response?: string | null
+        }
+        Returns: Database["public"]["Tables"]["extension_requests"]["Row"]
+      }
+      create_reception_link: {
+        Args: {
+          p_report_id: string
+          p_purpose: string
+          p_valid_days?: number
+          p_recipient_email?: string | null
+        }
+        Returns: { token: string; token_id: string; expires_at: string }[]
+      }
+      get_reception: {
+        Args: { p_token: string }
+        Returns: Json
+      }
+      submit_reception: {
+        Args: {
+          p_token: string
+          p_decision: string
+          p_signer_name: string
+          p_signer_role?: string | null
+          p_signer_email?: string | null
+          p_comment?: string | null
+          p_consent?: boolean
+        }
+        Returns: Json
       }
       get_my_account_status: {
         Args: Record<PropertyKey, never>

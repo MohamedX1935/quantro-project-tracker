@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/dbErrors';
 import React, {
   createContext,
   useContext,
@@ -31,6 +32,8 @@ export interface Organization {
   phone: string | null;
   contact_email: string | null;
   footer_note: string | null;
+  /** souple : réserves levées par le chef de projet ; strict : visa du client requis via le lien de réception */
+  reception_mode?: 'souple' | 'strict';
   created_at: string;
   updated_at: string;
 }
@@ -78,12 +81,17 @@ interface OrganizationContextType {
     };
     firstAdmin?: {
       username: string;
-      password: string;
+      password?: string;
       email?: string;
       firstName?: string;
       lastName?: string;
     };
-  }) => Promise<{ success: boolean; organization?: Organization; error?: string }>;
+  }) => Promise<{
+    success: boolean;
+    organization?: Organization;
+    temporaryPassword?: string | null;
+    error?: string;
+  }>;
   refreshOrganizations: () => Promise<void>;
 }
 
@@ -222,9 +230,18 @@ export const OrganizationProvider = ({ children }: { children: ReactNode }) => {
       });
 
       if (error || data?.error) {
+        let message: string | undefined = data?.error;
+        const ctx = (error as { context?: Response } | null)?.context;
+        if (!message && ctx && typeof ctx.json === 'function') {
+          try {
+            message = (await ctx.json())?.error;
+          } catch {
+            /* corps illisible */
+          }
+        }
         return {
           success: false,
-          error: data?.error || error?.message || 'Erreur lors de la création de l’entreprise',
+          error: message || errorMessage(error, 'Erreur lors de la création de l’entreprise'),
         };
       }
 
@@ -235,9 +252,10 @@ export const OrganizationProvider = ({ children }: { children: ReactNode }) => {
       return {
         success: true,
         organization: data?.organization as Organization | undefined,
+        temporaryPassword: data?.temporaryPassword ?? null,
       };
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'Erreur réseau' };
+    } catch (err) {
+      return { success: false, error: errorMessage(err, 'Erreur réseau') };
     }
   };
 

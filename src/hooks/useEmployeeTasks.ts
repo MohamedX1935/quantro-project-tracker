@@ -1,5 +1,5 @@
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -24,7 +24,7 @@ export interface EmployeeTask {
     first_name: string | null;
     last_name: string | null;
     username: string;
-  };
+  } | null;
 }
 
 export const useEmployeeTasks = () => {
@@ -33,7 +33,7 @@ export const useEmployeeTasks = () => {
   const [error, setError] = useState<string | null>(null);
   const { user } = useAuth();
 
-  const fetchTasks = async () => {
+  const fetchTasks = useCallback(async () => {
     if (!user) return;
 
     setIsLoading(true);
@@ -76,7 +76,7 @@ export const useEmployeeTasks = () => {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [user]);
 
   const updateTaskStatus = async (taskId: string, status: string) => {
     try {
@@ -109,7 +109,7 @@ export const useEmployeeTasks = () => {
 
   useEffect(() => {
     fetchTasks();
-  }, [user]);
+  }, [fetchTasks]);
 
   return {
     tasks,

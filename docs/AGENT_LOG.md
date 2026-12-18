@@ -5,6 +5,25 @@ Chronological trace of all engineering sessions, deployments, migrations, and ha
 
 ---
 
+## 2026-12-18 — Lots de durcissement 1 à 11 (revue sécurité, lancement web, PWA desktop, mobile Capacitor)
+- **Scope**: Revue complète sécurité/qualité livrée en lots (PR #1 à #11, fusionnées ici dans `main` en une seule PR) :
+  - Lot 1 : schéma multi-tenant de référence + tests d'isolation RLS exécutés sur Postgres (`scripts/db-test.sh`, `supabase/tests/*.sql`).
+  - Lot 2 : comptes suspendus bloqués par la base, garde-fous d'insertion, transfert au successeur à la suppression, CORS + en-têtes de sécurité (`vercel.json`).
+  - Lot 3 : scellement SHA-256 calculé par la base (`quantro-pv-v3`, les PV `quantro-pv-v2` restent vérifiables), PV scellés immuables, journal d'événements `task_report_events`.
+  - Lot 7 : validation des entrées (`src/lib/validators.ts`, zod dans `admin-users`), limites de débit (`private.consume_rate_limit`), mots de passe temporaires + changement forcé (`ForcePasswordChange.tsx`).
+  - Lot 5 : revue de rapport et décision de prolongation atomiques (RPC `review_task_report`, `decide_extension_request`), brouillons hors ligne isolés par utilisateur (IndexedDB v2), déconnexion sûre.
+  - Lot 6 : lint à 0 et bloquant en CI, `strictNullChecks`, routes paresseuses + découpage vendor (bundle principal 910 kB → 100 kB).
+  - Lot 8 : pages légales, 404 réelle, polices auto-hébergées (`@fontsource`), CSP appliquée, `AppErrorBoundary`, monitoring optionnel (Sentry/PostHog gratuits), Lighthouse CI.
+  - Lot 4 : liens de réception client à usage unique `/reception/:token` (jeton haché, expiration ≤ 30 j, révocation, mode `souple`/`strict` par organisation, `client_receptions` immuable). **Couvre l'essentiel du « Sprint 4 — Anti-Fraud & Remote Client Reception »** décrit dans `SPRINT_STATUS_AND_HANDOFF.md` (voir la section 2 mise à jour).
+  - Lot 11 : PWA installable comme application desktop managers, mise à jour contrôlée du service worker, cache hors ligne de l'app.
+  - Lot 10 : applications Android/iOS via Capacitor 9 (`android/`, `ios/`, `capacitor.config.ts`), job CI `android` (APK debug en artefact).
+- **DB migrations (NON appliquées en production)**: `20261218000100_reference_rls_policies.sql` → `20261218000600_client_reception_links.sql`. Elles contiennent des `DROP POLICY/TRIGGER IF EXISTS` idempotents : à appliquer avec `supabase db push` (CLI), pas via `apply_migration` qui annule les `DROP`. Exporter d'abord le schéma de production (`docs/SCHEMA_PRODUCTION.md`).
+- **Edge Functions**: `admin-users` réécrite (zod, `reset_password`, `password_changed`) — non redéployée.
+- **Checks**: `npm run typecheck` (0 erreur), `npm run lint` (0 problème), `npm test` (32/32), `npx playwright test` (24/24), `scripts/db-test.sh` (7 fichiers SQL OK), CI GitHub verte sur chaque PR (verify, database, edge-functions, lighthouse, android).
+- **Next step**: le propriétaire fusionne cette PR, applique les migrations en préproduction puis production, redéploie `admin-users`, renseigne les variables listées dans `docs/LANCEMENT_WEB.md` et `docs/SECURITE_CONFIGURATION.md`. Lot 9 (hors ligne complet PowerSync) en attente du choix d'hébergement.
+
+---
+
 ## 2026-12-18 — Multi-PC Agent Handoff & Mandatory Traceability System
 - **Scope**: Created full multi-PC AI/engineer handoff documentation and mandatory traceability rules.
 - **Files added/updated**: `AGENTS.md`, `CLAUDE.md`, `README.md`, `docs/ARCHITECTURE_AND_CONVENTIONS.md`, `docs/PRODUCT_STRATEGY_AND_LEGAL.md`, `docs/SPRINT_STATUS_AND_HANDOFF.md`, `docs/AGENT_LOG.md`, `.agents/rules/mandatory-handoff-traceability.md`.

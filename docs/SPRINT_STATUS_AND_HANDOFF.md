@@ -12,10 +12,16 @@ Read this document when resuming work on any machine to see exactly what is depl
 | **Sprint 1 — Multi-Tenant & White-Label** | `230463a` | `organizations` + RLS isolation on all 6 tables, `root` SaaS console (MRR + 30s PME provisioning + tenant switcher), `admin-users` quota enforcement (`8/25/60`), White-Label branding (`logo`, `brand_color`, `ICE`, `RC`, `IF`, `TP`, specimen PDF), DAF project fields (`client_name`, `client_ice`, `po_number`). |
 | **Sprint 2 — Probative Signature & DAF Export** | `859e1aa` | Non-biometric `SignaturePad`, on-site & deferred `ClientSignatureDialog`, punctual opt-in GPS, `SHA-256` sealing + PDF Audit Certificate, Word `.docx` lock on sealed PVs, hybrid wet-stamp archive (`stamped_pv_*`), free WhatsApp (`wa.me`) & `mailto:` sharing, Loi 69-21 accounting CSV. |
 | **Sprint 3 — Sector Packs, Readings, Reserves & Offline PWA** | `2d631ab`, `000fa37` | 3 Moroccan Sector Packs (*IT/Fluke*, *Solar Loi 82-21*, *HVAC GTI/GTR*) with auto-generated milestone tasks & quick-insert chips, Arrival/Departure time window (auto duration), Technical Readings / S-N table in UI & PDF, Reserve Lifting v1 (`LiftReservesDialog` + PDF addendum), installable PWA (`manifest.webmanifest`, `sw.js`) + binary `IndexedDB` offline drafts (photos & signature), WinAnsi-safe PDF vector checkmarks. |
+| **Lots de durcissement 1–11 (revue sécurité & lancement)** | PR #1–#11, fusion `claude/project-thread-qk535r-release` | Tests RLS sur Postgres, scellement SHA-256 côté base (`quantro-pv-v3`), validation + limites de débit, revues atomiques, lint/strict TS bloquants, CSP + pages légales, liens de réception client `/reception/:token`, PWA desktop, apps Android/iOS (Capacitor). **Migrations `20261218*` pas encore appliquées en production** — voir `docs/AGENT_LOG.md`. |
 
 ---
 
 ## 2. Next Up (Pending Owner Go-Ahead): Sprint 4 — Anti-Fraud & 1-Click Remote Client Reception (`/reception/:token`)
+
+> **Mise à jour 2026-12-18 — déjà couvert en grande partie par le Lot 4** (migration `20261218000600_client_reception_links.sql`, `src/pages/ReceptionPage.tsx`, `src/components/ClientReceptionPanel.tsx`) :
+> - fait : jeton aléatoire stocké uniquement haché (`reception_tokens.token_hash`), usage unique, expiration (≤ 30 j), révocation, employés sans accès aux liens (RLS `private.can_manage_report`), page publique sans compte, décision client (conforme / avec réserves / refus) avec nom, fonction, email, consentement, user-agent et IP, empreinte SHA-256 du PV figée dans `client_receptions` (immuable), mode `organizations.reception_mode = 'strict'` (équivalent de `strict_client_signature_mode`), limites de débit par IP et par jeton.
+> - choix d'architecture : fonctions SQL `SECURITY DEFINER` (`get_reception`, `submit_reception`) appelées par `anon` au lieu d'une Edge Function `client-reception` — même isolation, sans clé service exposée ni déploiement supplémentaire.
+> - reste à faire pour clore ce sprint : signature tactile + dépôt du cachet humide sur la page publique, contacts client sur `projects`, levée de réserves contradictoire (`reserve_lift_status`), canal d'authentification dans le certificat PDF, boutons WhatsApp/Email pré-adressés.
 
 ### Why Sprint 4 Exists
 During Sprint 3 testing, the founder identified two real-world fraud/legal gaps:

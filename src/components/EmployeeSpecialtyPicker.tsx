@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   Search,
   Check,
@@ -70,7 +70,7 @@ export const EmployeeSpecialtyPicker = ({
 
   const { availabilityMap, isLoading } = useEmployeeAvailability(true);
 
-  const getEmployeeInfo = (empId: string): EmployeeAvailability => {
+  const getEmployeeInfo = useCallback((empId: string): EmployeeAvailability => {
     const raw = availabilityMap[empId];
     if (!raw) {
       return {
@@ -93,7 +93,7 @@ export const EmployeeSpecialtyPicker = ({
       availability = 'moderate';
     }
     return { ...raw, activeProjects: otherProjects, availability };
-  };
+  }, [availabilityMap, excludeProjectId]);
 
   // Liste des spécialités disponibles avec compteur
   const specialtyCounts = useMemo(() => {
@@ -141,7 +141,7 @@ export const EmployeeSpecialtyPicker = ({
       if (b[0] === UNASSIGNED_SPECIALTY) return -1;
       return a[0].localeCompare(b[0], 'fr');
     });
-  }, [employees, search, selectedSpecialty, onlyAvailable, availabilityMap, excludeProjectId]);
+  }, [employees, search, selectedSpecialty, onlyAvailable, getEmployeeInfo]);
 
   return (
     <div className="space-y-3">

@@ -5,14 +5,16 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Calendar, Search, Clock, FileText, CheckCircle, Play, HardDriveDownload } from "lucide-react";
-import { useEmployeeTasks } from "@/hooks/useEmployeeTasks";
+import { useEmployeeTasks, type EmployeeTask } from "@/hooks/useEmployeeTasks";
 import { useExtensionRequests } from "@/hooks/useExtensionRequests";
 import { useTaskReports, type CreateReportInput } from "@/hooks/useTaskReports";
 import { listOfflineDraftTaskIds } from "@/lib/offlineDraftStore";
 import { toast } from "@/hooks/use-toast";
+import { useAuth } from "@/contexts/AuthContext";
+import { describeDbError } from "@/lib/dbErrors";
 import TaskDetailsDialog from "./TaskDetailsDialog";
 import TaskReportDialog from "./TaskReportDialog";
-import ExtensionRequestDialog from "./ExtensionRequestDialog";
+import ExtensionRequestDialog, { type ExtensionRequestFormData } from "./ExtensionRequestDialog";
 import ExtensionRequestStatus from "./ExtensionRequestStatus";
 import TaskReportsViewer from "./TaskReportsViewer";
 
@@ -25,16 +27,18 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
   const [internalTab, setInternalTab] = useState<"tasks" | "extensions" | "reports">("tasks");
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
-  const [selectedTask, setSelectedTask] = useState<any>(null);
+  const [selectedTask, setSelectedTask] = useState<EmployeeTask | null>(null);
   const [isDetailsDialogOpen, setIsDetailsDialogOpen] = useState(false);
   const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
   const [isExtensionDialogOpen, setIsExtensionDialogOpen] = useState(false);
   const [offlineDraftTaskIds, setOfflineDraftTaskIds] = useState<Set<string>>(new Set());
+  const { user } = useAuth();
+  const userId = user?.id ?? "";
 
   const refreshOfflineDrafts = useCallback(async () => {
-    const ids = await listOfflineDraftTaskIds();
+    const ids = await listOfflineDraftTaskIds(userId);
     setOfflineDraftTaskIds(new Set(ids));
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     refreshOfflineDrafts();
@@ -92,21 +96,8 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
     }
   };
 
-  const handleViewDetails = (task: any) => {
-    const assignedByName = task.assigned_by_user
-      ? task.assigned_by_user.first_name && task.assigned_by_user.last_name
-        ? `${task.assigned_by_user.first_name} ${task.assigned_by_user.last_name}`
-        : task.assigned_by_user.username
-      : "Administrateur";
-
-    const taskDetails = {
-      ...task,
-      project: task.project?.name || "Projet non défini",
-      projectLocation: task.project?.location || null,
-      assignedBy: assignedByName,
-      createdAt: task.created_at,
-    };
-    setSelectedTask(taskDetails);
+  const handleViewDetails = (task: EmployeeTask) => {
+    setSelectedTask(task);
     setIsDetailsDialogOpen(true);
   };
 
@@ -114,7 +105,7 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
     try {
       if (newStatus === "Terminé") {
         const task = tasks.find((t) => t.id === taskId);
-        setSelectedTask(task);
+        setSelectedTask(task ?? null);
         setIsReportDialogOpen(true);
       } else {
         await updateTaskStatus(taskId, newStatus);
@@ -123,49 +114,42 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
           description: `La tâche a été marquée comme "${newStatus}".`,
         });
       }
-    } catch {
+    } catch (err) {
       toast({
-        title: "Erreur",
-        description: "Impossible de mettre à jour le statut de la tâche.",
+        title: "Statut non mis à jour",
+        description: describeDbError(err, "Impossible de mettre à jour le statut de la tâche."),
         variant: "destructive",
       });
     }
   };
 
+  // Les erreurs remontent au formulaire : il garde le brouillon hors ligne et affiche le motif précis.
+  // (Avant, l'erreur était avalée ici et le brouillon était effacé alors que rien n'était enregistré.)
   const handleCompleteTask = async (reportData: CreateReportInput) => {
-    try {
-      const report = await createTaskReport({
-        ...reportData,
-        task_id: selectedTask.id,
-        task_title: selectedTask.title,
-        project_name: selectedTask.project?.name,
-      });
+    if (!selectedTask) throw new Error("Aucune tâche sélectionnée.");
+    const report = await createTaskReport({
+      ...reportData,
+      task_id: selectedTask.id,
+      task_title: selectedTask.title,
+      project_name: selectedTask.project?.name,
+    });
+    if (!report) throw new Error("Session expirée : reconnectez-vous puis renvoyez le rapport.");
 
-      if (report) {
-        await updateTaskStatus(selectedTask.id, "Terminé");
-
-        toast({
-          title: "Tâche terminée & rapport enregistré",
-          description: `Rapport ${report.reference_code || ""} enregistré avec succès.`,
-        });
-
-        refreshTasks();
-      }
-    } catch {
-      toast({
-        title: "Erreur",
-        description: "Impossible de terminer la tâche.",
-        variant: "destructive",
-      });
-    }
+    // Le passage à « Terminé » est fait par la base dans la même transaction que le dépôt du PV
+    toast({
+      title: "Tâche terminée & rapport enregistré",
+      description: `Rapport ${report.reference_code || ""} enregistré avec succès.`,
+    });
+    refreshTasks();
   };
 
-  const handleExtensionRequest = (task: any) => {
+  const handleExtensionRequest = (task: EmployeeTask) => {
     setSelectedTask(task);
     setIsExtensionDialogOpen(true);
   };
 
-  const handleSubmitExtensionRequest = async (requestData: any) => {
+  const handleSubmitExtensionRequest = async (requestData: ExtensionRequestFormData) => {
+    if (!selectedTask) return;
     try {
       const success = await createExtensionRequest({
         task_id: selectedTask.id,
@@ -178,15 +162,9 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
           title: "Demande envoyée",
           description: "Votre demande de prolongation a été envoyée à l'administrateur.",
         });
-      } else {
-        throw new Error("Échec de la création de la demande");
       }
     } catch {
-      toast({
-        title: "Erreur",
-        description: "Impossible d'envoyer la demande de prolongation.",
-        variant: "destructive",
-      });
+      // Le message précis est affiché par useExtensionRequests
     }
   };
 

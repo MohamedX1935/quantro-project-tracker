@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, lazy, Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,18 +17,23 @@ import {
   Building2,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { useSafeLogout } from "@/hooks/useSafeLogout";
 import { useAdminStats } from "@/hooks/useAdminStats";
 import { AppShell, type NavItem } from "@/components/AppShell";
 
-import ProjectsOverview from "@/components/ProjectsOverview";
-import TeamDashboard from "@/components/TeamDashboard";
-import UserManagement from "@/components/UserManagement";
-import ExtensionRequestsManager from "@/components/ExtensionRequestsManager";
-import TaskReportsViewer from "@/components/TaskReportsViewer";
-import EmployeeTasks from "@/components/EmployeeTasks";
-import WeeklyPlanning from "@/components/WeeklyPlanning";
-import OrganizationSettings from "@/components/OrganizationSettings";
-import OrganizationsManager from "@/components/OrganizationsManager";
+import { SectionFallback } from "@/components/SectionFallback";
+import { importWithReload } from "@/lib/pwa";
+
+// Chaque onglet est chargé à la demande : le premier affichage ne télécharge que l'écran utile.
+const ProjectsOverview = lazy(importWithReload(() => import("@/components/ProjectsOverview")));
+const TeamDashboard = lazy(importWithReload(() => import("@/components/TeamDashboard")));
+const UserManagement = lazy(importWithReload(() => import("@/components/UserManagement")));
+const ExtensionRequestsManager = lazy(importWithReload(() => import("@/components/ExtensionRequestsManager")));
+const TaskReportsViewer = lazy(importWithReload(() => import("@/components/TaskReportsViewer")));
+const EmployeeTasks = lazy(importWithReload(() => import("@/components/EmployeeTasks")));
+const WeeklyPlanning = lazy(importWithReload(() => import("@/components/WeeklyPlanning")));
+const OrganizationSettings = lazy(importWithReload(() => import("@/components/OrganizationSettings")));
+const OrganizationsManager = lazy(importWithReload(() => import("@/components/OrganizationsManager")));
 
 const SECTION_META: Record<string, { title: string; subtitle: string }> = {
   dashboard: {
@@ -98,7 +103,8 @@ const VALID_ADMIN_TABS = [
 const VALID_EMPLOYEE_TABS = ["tasks", "extensions", "reports"] as const;
 
 const Index = () => {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
+  const { requestLogout, logoutDialog } = useSafeLogout();
   const { stats, isLoading: statsLoading, refreshStats } = useAdminStats();
   const [searchParams, setSearchParams] = useSearchParams();
   const [lastUpdated, setLastUpdated] = useState(() => new Date());
@@ -175,14 +181,17 @@ const Index = () => {
     return (
       <AppShell
         user={user}
-        onLogout={logout}
+        onLogout={requestLogout}
         navItems={employeeNav}
         activeNavId={employeeTab}
         onSelectNav={(id) => setEmployeeTab(id as "tasks" | "extensions" | "reports")}
         pageTitle={meta.title}
         pageSubtitle={meta.subtitle}
       >
-        <EmployeeTasks controlledTab={employeeTab} onTabChange={setEmployeeTab} />
+        <Suspense fallback={<SectionFallback />}>
+          <EmployeeTasks controlledTab={employeeTab} onTabChange={setEmployeeTab} />
+        </Suspense>
+        {logoutDialog}
       </AppShell>
     );
   }
@@ -223,7 +232,7 @@ const Index = () => {
   return (
     <AppShell
       user={user}
-      onLogout={logout}
+      onLogout={requestLogout}
       navItems={adminNav}
       activeNavId={activeTab}
       onSelectNav={setActiveTab}
@@ -435,6 +444,7 @@ const Index = () => {
         </div>
       )}
 
+      <Suspense fallback={<SectionFallback />}>
       {activeTab === "projects" && <ProjectsOverview />}
       {activeTab === "planning" && <WeeklyPlanning />}
       {activeTab === "team" && <TeamDashboard />}
@@ -445,6 +455,8 @@ const Index = () => {
       {activeTab === "organizations" && user.role === "root" && (
         <OrganizationsManager onSwitchedOrganization={() => setActiveTab("dashboard")} />
       )}
+      </Suspense>
+      {logoutDialog}
     </AppShell>
   );
 };

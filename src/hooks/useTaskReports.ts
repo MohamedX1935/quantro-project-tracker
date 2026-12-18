@@ -13,6 +13,8 @@ import {
   type ReviewStatus,
 } from '@/lib/reportFormatters';
 import { sha256OfBlob } from '@/lib/probativeUtils';
+import { describeDbError, reportDbError } from '@/lib/dbErrors';
+import type { ClientReception } from '@/lib/reception';
 import {
   parseTechnicalReadings,
   type TechnicalReadingItem,
@@ -100,6 +102,8 @@ export interface TaskReport {
     last_name: string | null;
     username: string;
   } | null;
+  /** Réponses du client aux liens de réception (chef de projet uniquement) */
+  client_receptions?: ClientReception[];
 }
 
 export interface CreateReportInput {
@@ -324,6 +328,21 @@ export const useTaskReports = () => {
         };
       });
 
+      // Réponses des clients aux liens de réception (visibles du chef de projet seulement, via RLS)
+      const reportIds = transformed.map((r) => r.id);
+      if (reportIds.length > 0 && userRole !== 'employee') {
+        const { data: receptions } = await supabase
+          .from('client_receptions')
+          .select('id, report_id, purpose, decision, signer_name, signer_role, signer_email, comment, report_integrity_sha256, received_at')
+          .in('report_id', reportIds)
+          .order('received_at', { ascending: false });
+        const byReport = new Map<string, ClientReception[]>();
+        for (const rec of (receptions ?? []) as ClientReception[]) {
+          byReport.set(rec.report_id, [...(byReport.get(rec.report_id) ?? []), rec]);
+        }
+        for (const r of transformed) r.client_receptions = byReport.get(r.id) ?? [];
+      }
+
       setReports(transformed);
     } catch (err) {
       console.error('Error fetching task reports:', err);
@@ -388,7 +407,7 @@ export const useTaskReports = () => {
       technical_readings: technicalReadings as unknown as Json,
       quality_rating: reportData.quality_rating?.trim() || null,
       delivery_status: deliveryStatus,
-      checklist: checklist as unknown as Json,
+      checklist: checklist as unknown as NonNullable<Json>,
       location: reportData.location?.trim() || null,
       attachments: attachments as unknown as Json,
       generated_report: executiveSummary,
@@ -505,7 +524,7 @@ export const useTaskReports = () => {
         technical_readings: technicalReadings as unknown as Json,
         quality_rating: reportData.quality_rating?.trim() || null,
         delivery_status: reportData.delivery_status ?? 'conforme',
-        checklist: (reportData.checklist ?? []) as unknown as Json,
+        checklist: (reportData.checklist ?? []) as unknown as NonNullable<Json>,
         location: reportData.location?.trim() || null,
         attachments: (reportData.attachments ?? []) as unknown as Json,
         generated_report: executiveSummary,
@@ -547,55 +566,31 @@ export const useTaskReports = () => {
   ): Promise<boolean> => {
     if (!user) return false;
 
-    const now = new Date().toISOString();
-
-    const { error: reviewError } = await supabase
-      .from('task_reports')
-      .update({
-        review_status: status,
-        reviewed_by: user.id,
-        reviewed_at: now,
-        reviewer_comment: status === 'valide' ? null : comment?.trim() || null,
-      })
-      .eq('id', reportId);
+    // Validation et clôture (ou réouverture) dans une seule transaction côté base
+    const { error: reviewError } = await supabase.rpc('review_task_report', {
+      p_report_id: reportId,
+      p_status: status,
+      p_comment: status === 'valide' ? null : comment?.trim() || null,
+      p_close_task: Boolean(options?.closeTask),
+    });
 
     if (reviewError) {
-      console.error('Error reviewing task report:', reviewError);
+      reportDbError(
+        status === 'valide' ? 'Validation impossible' : 'Demande de complément impossible',
+        reviewError
+      );
       return false;
-    }
-
-    // Synchroniser la clôture de la tâche associée si demandé ou en cas de demande de complément
-    if (options?.taskId) {
-      if (status === 'valide' && options.closeTask) {
-        const { error: closeError } = await supabase
-          .from('project_tasks')
-          .update({
-            closed_by_admin: true,
-            updated_at: now,
-          })
-          .eq('id', options.taskId);
-
-        if (closeError) {
-          console.error('Error closing task alongside report validation:', closeError);
-        }
-      } else if (status === 'revision_demandee') {
-        const { error: reopenError } = await supabase
-          .from('project_tasks')
-          .update({
-            closed_by_admin: false,
-            updated_at: now,
-          })
-          .eq('id', options.taskId);
-
-        if (reopenError) {
-          console.error('Error reopening task on revision request:', reopenError);
-        }
-      }
     }
 
     await fetchTaskReports();
     notifyStatsChanged();
     return true;
+  };
+
+  /** Supprime un fichier téléversé que la base a refusé de rattacher (évite les fichiers orphelins). */
+  const removeOrphanFile = async (path: string) => {
+    const { error: removeError } = await supabase.storage.from('task-reports').remove([path]);
+    if (removeError) console.warn('Fichier orphelin non supprimé :', path, removeError);
   };
 
   const recordClientSignature = async (
@@ -646,7 +641,8 @@ export const useTaskReports = () => {
 
     if (updateErr) {
       console.error('Error recording client signature:', updateErr);
-      throw new Error(updateErr.message || 'Impossible de sceller la signature sur ce rapport.');
+      await removeOrphanFile(sigPath);
+      throw new Error(describeDbError(updateErr, 'Impossible de sceller la signature sur ce rapport.'));
     }
 
     await fetchTaskReports();
@@ -699,7 +695,8 @@ export const useTaskReports = () => {
 
     if (updateError) {
       console.error('Error linking stamped PV:', updateError);
-      throw new Error('Impossible d’associer le PV cacheté au rapport.');
+      await removeOrphanFile(filePath);
+      throw new Error(describeDbError(updateError, 'Impossible d’associer le PV cacheté au rapport.'));
     }
 
     await fetchTaskReports();
@@ -758,7 +755,8 @@ export const useTaskReports = () => {
 
     if (updateErr) {
       console.error('Error lifting reserves:', updateErr);
-      throw new Error(updateErr.message || 'Impossible d’enregistrer la levée de réserves.');
+      if (attachmentPath) await removeOrphanFile(attachmentPath);
+      throw new Error(describeDbError(updateErr, 'Impossible d’enregistrer la levée de réserves.'));
     }
 
     await fetchTaskReports();
@@ -778,7 +776,7 @@ export const useTaskReports = () => {
       .eq('id', taskId);
 
     if (closeError) {
-      console.error('Error closing task:', closeError);
+      reportDbError('Clôture impossible', closeError);
       return false;
     }
 

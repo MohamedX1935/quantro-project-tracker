@@ -37,6 +37,7 @@ import {
 } from "@/contexts/OrganizationContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "@/hooks/use-toast";
+import { passwordProblem, PASSWORD_MIN_LENGTH } from "@/lib/validators";
 
 const PLAN_PRICES_MAD: Record<OrganizationPlan, number> = {
   starter: 990,
@@ -62,6 +63,8 @@ const OrganizationsManager = ({ onSwitchedOrganization }: OrganizationsManagerPr
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [createError, setCreateError] = useState("");
+  // Mot de passe temporaire du dirigeant initial : affiché une seule fois.
+  const [issuedAdminPassword, setIssuedAdminPassword] = useState<{ username: string; password: string } | null>(null);
   const [editingOrg, setEditingOrg] = useState<Organization | null>(null);
   const [editPlan, setEditPlan] = useState<OrganizationPlan>("pro");
   const [editMaxUsers, setEditMaxUsers] = useState("25");
@@ -141,10 +144,13 @@ const OrganizationsManager = ({ onSwitchedOrganization }: OrganizationsManagerPr
     }
 
     const hasAdmin = Boolean(newOrg.adminUsername.trim() || newOrg.adminPassword.trim());
-    if (hasAdmin && (!newOrg.adminUsername.trim() || newOrg.adminPassword.length < 6)) {
-      setCreateError(
-        "Pour créer le compte dirigeant initial, renseignez un identifiant et un mot de passe (6 car. min.)."
-      );
+    if (hasAdmin && !newOrg.adminUsername.trim()) {
+      setCreateError("Pour créer le compte dirigeant initial, renseignez son identifiant.");
+      return;
+    }
+    const adminPwdProblem = newOrg.adminPassword ? passwordProblem(newOrg.adminPassword) : null;
+    if (hasAdmin && adminPwdProblem) {
+      setCreateError(adminPwdProblem);
       return;
     }
 
@@ -164,7 +170,7 @@ const OrganizationsManager = ({ onSwitchedOrganization }: OrganizationsManagerPr
       firstAdmin: hasAdmin
         ? {
             username: newOrg.adminUsername.trim(),
-            password: newOrg.adminPassword,
+            password: newOrg.adminPassword || undefined,
             email: newOrg.adminEmail.trim() || undefined,
             firstName: newOrg.adminFirstName.trim() || undefined,
             lastName: newOrg.adminLastName.trim() || undefined,
@@ -176,6 +182,10 @@ const OrganizationsManager = ({ onSwitchedOrganization }: OrganizationsManagerPr
     if (!res.success) {
       setCreateError(res.error || "Impossible de provisionner l'entreprise.");
       return;
+    }
+
+    if (res.temporaryPassword) {
+      setIssuedAdminPassword({ username: newOrg.adminUsername.trim(), password: res.temporaryPassword });
     }
 
     toast({
@@ -565,7 +575,8 @@ const OrganizationsManager = ({ onSwitchedOrganization }: OrganizationsManagerPr
                   type="password"
                   value={newOrg.adminPassword}
                   onChange={(e) => setNewOrg((p) => ({ ...p, adminPassword: e.target.value }))}
-                  placeholder="Mot de passe initial (6 car. min.)"
+                  autoComplete="new-password"
+                  placeholder={`Mot de passe (vide = temporaire, ${PASSWORD_MIN_LENGTH} car. min.)`}
                   className="rounded-[5px] border-[#D6D1C7] bg-white"
                 />
                 <div className="sm:col-span-2">
@@ -668,6 +679,25 @@ const OrganizationsManager = ({ onSwitchedOrganization }: OrganizationsManagerPr
             >
               Enregistrer
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!issuedAdminPassword} onOpenChange={(o) => !o && setIssuedAdminPassword(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Mot de passe temporaire du dirigeant</DialogTitle>
+            <DialogDescription>
+              Transmettez-le par un canal sûr. Il ne sera plus affiché et devra être changé à la première connexion.
+            </DialogDescription>
+          </DialogHeader>
+          {issuedAdminPassword && (
+            <div className="flex items-center justify-between gap-3 rounded-[5px] border border-[#E3DFD7] bg-[#FAF9F6] px-3 py-2">
+              <span className="truncate text-sm">@{issuedAdminPassword.username}</span>
+              <code className="select-all font-mono text-sm">{issuedAdminPassword.password}</code>
+            </div>
+          )}
+          <DialogFooter>
+            <Button onClick={() => setIssuedAdminPassword(null)}>J’ai noté</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

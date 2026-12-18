@@ -1,3 +1,5 @@
+import { errorMessage } from "@/lib/dbErrors";
+import { reportFileProblem } from "@/lib/validators";
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -56,6 +58,8 @@ import {
 } from "@/hooks/useTaskReports";
 import { useAuth } from "@/contexts/AuthContext";
 import { useOrganization } from "@/contexts/OrganizationContext";
+import { ClientReceptionPanel } from "@/components/ClientReceptionPanel";
+import { isReserveSettled, RESERVE_STATUS_LABELS, reserveStatus } from "@/lib/reception";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
 import TaskReportDialog from "@/components/TaskReportDialog";
@@ -100,7 +104,8 @@ interface TaskReportsViewerProps {
 const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { branding } = useOrganization();
+  const { branding, organization } = useOrganization();
+  const receptionMode = organization?.reception_mode ?? "souple";
   const isAdmin = user?.role === "admin" || user?.role === "root";
   const isRoot = user?.role === "root";
   const stampedInputRef = useRef<HTMLInputElement | null>(null);
@@ -291,11 +296,11 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
         title: "Brouillon Word téléchargé",
         description: `Fichier ${fileName} téléchargé.`,
       });
-    } catch (err: any) {
+    } catch (err) {
       console.error("Erreur export Word:", err);
       toast({
         title: "Export Word refusé",
-        description: err?.message || "Impossible de générer le document Word.",
+        description: errorMessage(err, "Impossible de générer le document Word."),
         variant: "destructive",
       });
     } finally {
@@ -348,6 +353,11 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    const fileProblem = reportFileProblem(file);
+    if (fileProblem) {
+      toast({ title: "Fichier refusé", description: fileProblem, variant: "destructive" });
+      return;
+    }
 
     setIsUploadingStamp(true);
     try {
@@ -356,10 +366,10 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
         title: "PV cacheté archivé",
         description: `Le scan « ${file.name} » (cachet humide client) est désormais rattaché au dossier.`,
       });
-    } catch (err: any) {
+    } catch (err) {
       toast({
         title: "Erreur d'archivage",
-        description: err?.message || "Impossible de joindre le PV cacheté.",
+        description: errorMessage(err, "Impossible de joindre le PV cacheté."),
         variant: "destructive",
       });
     } finally {
@@ -453,13 +463,8 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
           ? `Le rapport ${report.reference_code || ""} porte le visa direction (SHA-256) et la tâche est clôturée.`
           : `Le rapport ${report.reference_code || ""} porte désormais le visa de la direction.`,
       });
-    } else {
-      toast({
-        title: "Erreur",
-        description: "Impossible de valider ce rapport.",
-        variant: "destructive",
-      });
     }
+    // En cas d'échec, le message précis est déjà affiché par useTaskReports
   };
 
   const handleCloseTaskOnly = async (report: TaskReport) => {
@@ -472,13 +477,8 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
         title: "Tâche clôturée",
         description: `La tâche « ${report.task?.title || ""} » a été clôturée.`,
       });
-    } else {
-      toast({
-        title: "Erreur",
-        description: "Impossible de clôturer la tâche.",
-        variant: "destructive",
-      });
     }
+    // En cas d'échec, le message précis est déjà affiché par useTaskReports
   };
 
   const handleRequestRevision = async (report: TaskReport) => {
@@ -774,12 +774,24 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                       >
                         {deliveryMeta.shortLabel}
                       </Badge>
-                      {report.delivery_status === "avec_reserves" && report.reserve_lifted_at && (
-                        <Badge className="rounded-[4px] border border-[#CBE1D5] bg-[#EAF3EE] text-[10.5px] font-medium text-[#1E5641] hover:bg-[#EAF3EE]">
-                          <ClipboardCheck className="mr-1 h-2.5 w-2.5" />
-                          Réserves levées
-                        </Badge>
-                      )}
+                      {report.delivery_status === "avec_reserves" && report.reserve_lifted_at && (() => {
+                        // Mode strict : la levée n'est acquise qu'après le visa du client (lien de réception)
+                        const rs = reserveStatus(report, report.client_receptions ?? [], receptionMode);
+                        const settled = isReserveSettled(rs);
+                        return (
+                          <Badge
+                            className={cn(
+                              "rounded-[4px] border text-[10.5px] font-medium",
+                              settled
+                                ? "border-[#CBE1D5] bg-[#EAF3EE] text-[#1E5641] hover:bg-[#EAF3EE]"
+                                : "border-[#EAD4B0] bg-[#FDF4E7] text-[#9A5B13] hover:bg-[#FDF4E7]"
+                            )}
+                          >
+                            <ClipboardCheck className="mr-1 h-2.5 w-2.5" />
+                            {RESERVE_STATUS_LABELS[rs]}
+                          </Badge>
+                        );
+                      })()}
                       <Badge
                         className={cn(
                           "rounded-[4px] border text-[11px] font-medium hover:bg-transparent",
@@ -1484,6 +1496,11 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                         ))}
                       </div>
                     </div>
+                  )}
+
+                  {/* Lien de réception client (Lot 4) : chef de projet et Super-Admin uniquement */}
+                  {canManageReport(selectedReport) && (
+                    <ClientReceptionPanel report={selectedReport} onChanged={onUpdated} />
                   )}
 
                   {/* ===== DOSSIER DE PREUVE CONTRADICTOIRE, CACHET HUMIDE & DIFFUSION (SPRINT 2) ===== */}

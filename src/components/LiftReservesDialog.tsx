@@ -1,3 +1,5 @@
+import { errorMessage } from "@/lib/dbErrors";
+import { reportFileProblem } from "@/lib/validators";
 import { useEffect, useRef, useState } from "react";
 import {
   Dialog,
@@ -67,10 +69,10 @@ const LiftReservesDialog = ({
         });
         onOpenChange(false);
       }
-    } catch (err: any) {
+    } catch (err) {
       toast({
         title: "Erreur",
-        description: err?.message || "Impossible d'enregistrer la levée de réserves.",
+        description: errorMessage(err, "Impossible d'enregistrer la levée de réserves."),
         variant: "destructive",
       });
     } finally {
@@ -139,7 +141,12 @@ const LiftReservesDialog = ({
               className="hidden"
               onChange={(e) => {
                 const picked = e.target.files?.[0] ?? null;
-                if (picked) setFile(picked);
+                const problem = picked ? reportFileProblem(picked) : null;
+                if (problem) {
+                  toast({ title: "Fichier refusé", description: problem, variant: "destructive" });
+                } else if (picked) {
+                  setFile(picked);
+                }
                 e.target.value = "";
               }}
             />

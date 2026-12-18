@@ -29,9 +29,7 @@ jobs:
         env:
           VITE_SUPABASE_URL: https://example.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: public-anon-key-for-ci
-      - name: Lint
-        # Non bloquant tant que les 48 erreurs historiques ne sont pas corrigées (Lot 6)
-        continue-on-error: true
+      - name: Lint (bloquant, zéro avertissement)
         run: npm run lint
       - name: Navigateur Playwright
         run: npx playwright install --with-deps chromium
@@ -43,6 +41,61 @@ jobs:
           name: playwright-report
           path: playwright-report
           retention-days: 7
+
+  lighthouse:
+    # Performance, accessibilité et bonnes pratiques mesurées sur le build de production
+    # servi avec les en-têtes de vercel.json (CSP comprise)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+        env:
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: public-anon-key-for-ci
+      - name: Lighthouse CI
+        run: npx -y @lhci/cli@0.15 autorun
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lighthouse-report
+          path: lighthouse-report
+          retention-days: 14
+
+  android:
+    # Application Android (Capacitor) : APK de test construit à chaque PR, sans frais
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm run build
+        env:
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: public-anon-key-for-ci
+      - name: Synchroniser le code web dans le projet Android
+        run: npx cap sync android
+      - name: Construire l'APK de test
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quantro-android-debug
+          path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 14
 
   database:
     runs-on: ubuntu-latest
@@ -64,3 +117,15 @@ jobs:
           PGPORT: 5432
           PGUSER: postgres
           PGPASSWORD: postgres
+
+  edge-functions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Vérification des types des Edge Functions
+        # Sans node_modules : les Edge Functions résolvent leurs imports npm: comme en production
+        run: deno check --node-modules-dir=none supabase/functions/*/index.ts

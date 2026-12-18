@@ -1,3 +1,5 @@
+import { describeDbError, errorCode, errorMessage } from "@/lib/dbErrors";
+import { reportFileProblem } from "@/lib/validators";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -72,8 +74,16 @@ interface PendingFile {
   caption: string;
 }
 
+/** Tâche à documenter (null en révision d'un rapport existant : on lit alors existingReport.task). */
+export interface ReportableTask {
+  id: string;
+  title: string;
+  deadline?: string | null;
+  project?: { name?: string | null; location?: string | null; sector_pack?: string | null } | null;
+}
+
 interface TaskReportDialogProps {
-  task: any;
+  task: ReportableTask | null;
   existingReport?: TaskReport | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -157,6 +167,7 @@ const TaskReportDialog = ({
   );
 
   const legacyDraftKey = taskId ? `quantro_report_draft_${taskId}` : null;
+  const draftOwnerId = user?.id ?? "";
 
   // Écouter l'état de connectivité réseau en temps réel
   useEffect(() => {
@@ -216,7 +227,7 @@ const TaskReportDialog = ({
     setExistingAttachments([]);
 
     const initDraftOrDefaults = async () => {
-      const idbDraft = await loadOfflineDraft(taskId);
+      const idbDraft = await loadOfflineDraft(draftOwnerId, taskId);
       if (cancelled) return;
 
       if (idbDraft) {
@@ -294,7 +305,7 @@ const TaskReportDialog = ({
     return () => {
       cancelled = true;
     };
-  }, [open, taskId, existingReport, inheritedSectorPack, projectLocation]);
+  }, [open, taskId, existingReport, inheritedSectorPack, projectLocation, draftOwnerId]);
 
   // Sauvegarde continue automatique dans IndexedDB (texte + photos incluses)
   useEffect(() => {
@@ -318,7 +329,7 @@ const TaskReportDialog = ({
         minute: "2-digit",
       });
 
-      saveOfflineDraft({
+      saveOfflineDraft(draftOwnerId, {
         taskId,
         savedAtIso: new Date().toISOString(),
         savedAtLabel: nowLabel,
@@ -361,6 +372,7 @@ const TaskReportDialog = ({
   }, [
     open,
     taskId,
+    draftOwnerId,
     existingReport,
     sectorPack,
     arrivalTime,
@@ -482,7 +494,16 @@ const TaskReportDialog = ({
   ]);
 
   const addFiles = (filesList: FileList | File[]) => {
-    const incoming = Array.from(filesList).map<PendingFile>((file) => ({
+    const accepted: File[] = [];
+    for (const file of Array.from(filesList)) {
+      const problem = reportFileProblem(file);
+      if (problem) {
+        toast({ title: "Fichier refusé", description: problem, variant: "destructive" });
+      } else {
+        accepted.push(file);
+      }
+    }
+    const incoming = accepted.map<PendingFile>((file) => ({
       id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       file,
       previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : null,
@@ -576,10 +597,10 @@ const TaskReportDialog = ({
         title: "Position sur site certifiée",
         description: `${pos.latitude}, ${pos.longitude} (±${pos.accuracy} m)`,
       });
-    } catch (err: any) {
+    } catch (err) {
       toast({
         title: "Localisation indisponible",
-        description: err?.message || "Impossible de récupérer les coordonnées GPS.",
+        description: errorMessage(err, "Impossible de récupérer les coordonnées GPS."),
         variant: "destructive",
       });
     } finally {
@@ -604,7 +625,7 @@ const TaskReportDialog = ({
         minute: "2-digit",
       });
 
-      await saveOfflineDraft({
+      await saveOfflineDraft(draftOwnerId, {
         taskId,
         savedAtIso: new Date().toISOString(),
         savedAtLabel: nowLabel,
@@ -644,10 +665,10 @@ const TaskReportDialog = ({
       });
       onOfflineSaved?.();
       onOpenChange(false);
-    } catch (err: any) {
+    } catch (err) {
       toast({
         title: "Erreur sauvegarde hors-ligne",
-        description: err?.message || "Impossible de sauvegarder localement.",
+        description: errorMessage(err, "Impossible de sauvegarder localement."),
         variant: "destructive",
       });
     } finally {
@@ -802,19 +823,24 @@ const TaskReportDialog = ({
 
       await onComplete(reportPayload, existingReport?.id);
 
-      await deleteOfflineDraft(taskId);
+      await deleteOfflineDraft(draftOwnerId, taskId);
       if (legacyDraftKey) {
         localStorage.removeItem(legacyDraftKey);
       }
       onOfflineSaved?.();
       onOpenChange(false);
-    } catch (err: any) {
+    } catch (err) {
       console.error("Erreur soumission rapport:", err);
-      if (err?.code === "42501" || err?.code === "22007") {
-        // Refus métier de la base (PV scellé, droits) : ce n'est pas un problème de réseau
+      const code = errorCode(err);
+      if (code) {
+        // Refus de la base (PV scellé, droits, format, quota) : ce n'est pas un problème de réseau,
+        // garder le brouillon hors ligne ne servirait à rien.
         toast({
           title: "Modification refusée",
-          description: err.message,
+          description:
+            code === "42501" || code === "22007"
+              ? errorMessage(err, "Action refusée.")
+              : describeDbError(err),
           variant: "destructive",
         });
         return;

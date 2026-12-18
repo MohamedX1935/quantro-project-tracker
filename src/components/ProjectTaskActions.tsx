@@ -1,3 +1,4 @@
+import { reportDbError, errorMessage } from "@/lib/dbErrors";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -40,7 +41,7 @@ import ConfirmDialog from "@/components/ConfirmDialog";
 import { cn } from "@/lib/utils";
 
 interface ProjectTaskActionsProps {
-  task: any;
+  task: { id: string; title: string; status: string; closed_by_admin?: boolean | null };
   taskReport?: TaskReport;
   canManage: boolean;
   onReviewReport: (
@@ -52,7 +53,7 @@ interface ProjectTaskActionsProps {
   onRecordSignature?: (
     reportId: string,
     input: RecordClientSignatureInput
-  ) => Promise<any>;
+  ) => Promise<unknown>;
   onTaskDeleted: (taskId: string) => void;
   onTaskClosed: (taskId: string) => void;
   onTaskReopened?: (taskId: string) => void;
@@ -125,7 +126,7 @@ const ProjectTaskActions = ({
           taskId: task.id,
           closeTask: true,
         });
-        if (!ok) throw new Error("Validation impossible");
+        if (!ok) return; // message précis déjà affiché par useTaskReports
         onTaskClosed(task.id);
         setIsCloseConfirmOpen(false);
         toast({
@@ -152,12 +153,7 @@ const ProjectTaskActions = ({
         });
       }
     } catch (error) {
-      console.error("Error closing task:", error);
-      toast({
-        title: "Erreur",
-        description: "Impossible de clôturer cette tâche.",
-        variant: "destructive",
-      });
+      reportDbError("Clôture impossible", error as { code?: string; message?: string });
     } finally {
       setIsClosing(false);
     }
@@ -180,13 +176,8 @@ const ProjectTaskActions = ({
         title: closeTaskToo ? "Rapport validé & tâche clôturée" : "Rapport validé",
         description: `Le rapport ${taskReport.reference_code || ""} porte désormais le visa de la direction.`,
       });
-    } else {
-      toast({
-        title: "Erreur",
-        description: "Impossible de valider ce rapport.",
-        variant: "destructive",
-      });
     }
+    // En cas d'échec, le message précis est déjà affiché par useTaskReports
   };
 
   const handleRequestRevisionFromModal = async () => {
@@ -219,13 +210,8 @@ const ProjectTaskActions = ({
         title: "Complément demandé",
         description: "Le collaborateur a été invité à compléter et resoumettre son rapport.",
       });
-    } else {
-      toast({
-        title: "Erreur",
-        description: "Impossible d'enregistrer la demande de complément.",
-        variant: "destructive",
-      });
     }
+    // En cas d'échec, le message précis est déjà affiché par useTaskReports
   };
 
   const handleViewReport = () => {
@@ -258,10 +244,10 @@ const ProjectTaskActions = ({
         title: format === "pdf" && isReportSealed(taskReport) ? "PV PDF scellé téléchargé" : "Export réussi",
         description: `Fichier ${fileName} téléchargé.`,
       });
-    } catch (err: any) {
+    } catch (err) {
       toast({
         title: "Erreur",
-        description: err?.message || "Impossible d'exporter le rapport.",
+        description: errorMessage(err, "Impossible d'exporter le rapport."),
         variant: "destructive",
       });
     } finally {

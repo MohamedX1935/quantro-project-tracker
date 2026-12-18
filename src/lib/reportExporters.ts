@@ -1,5 +1,6 @@
 import { supabase } from '@/integrations/supabase/client';
 import type { TaskReport } from '@/hooks/useTaskReports';
+import type { Paragraph as DocxParagraph, Table as DocxTable, TableRow as DocxTableRow } from 'docx';
 import type { WhiteLabelBranding } from '@/contexts/OrganizationContext';
 import {
   buildExecutiveSummary,
@@ -1134,7 +1135,7 @@ export async function exportReportToDocx(
       checklist: report.checklist,
     });
 
-  const headerParagraphs: any[] = [];
+  const headerParagraphs: DocxParagraph[] = [];
   if (logo) {
     const scale = Math.min(1, 130 / logo.width, 48 / logo.height);
     headerParagraphs.push(
@@ -1186,7 +1187,7 @@ export async function exportReportToDocx(
     })
   );
 
-  const metaTableRows: any[] = [];
+  const metaTableRows: DocxTableRow[] = [];
   if (proj?.client_name || proj?.po_number || proj?.client_ice) {
     const clientDisplay = proj?.client_name
       ? `${proj.client_name}${proj.client_ice ? ` (ICE : ${proj.client_ice})` : ''}`
@@ -1242,7 +1243,7 @@ export async function exportReportToDocx(
     })
   );
 
-  const children: any[] = [
+  const children: (DocxParagraph | DocxTable)[] = [
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
       rows: [
