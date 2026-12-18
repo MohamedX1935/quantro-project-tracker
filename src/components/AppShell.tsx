@@ -1,3 +1,4 @@
+import { InstallAppButton } from "@/components/PwaPrompts";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { LegalLinks } from "@/pages/legal/LegalLinks";
 import React, { useEffect, useState, ReactNode } from 'react';
@@ -193,6 +194,7 @@ export const AppShell = ({
 
       {/* Account footer */}
       <div className="border-t border-[#262421] p-4">
+        <InstallAppButton className="mb-3 flex w-full items-center justify-center gap-2 rounded-[5px] border border-[#34312C] bg-[#24221F] px-3 py-2 text-xs font-medium text-[#F6F4EF] transition-colors hover:border-[#C84B31]" />
         <LegalLinks tone="dark" className="mb-3" />
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[5px] border border-[#34312C] bg-[#24221F] font-mono text-xs font-semibold text-[#F6F4EF]">

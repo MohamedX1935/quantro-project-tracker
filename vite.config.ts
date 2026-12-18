@@ -1,13 +1,48 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
+import fs from "node:fs";
+import type { Plugin } from "vite";
+
+/**
+ * Remplit public/sw.js au build : identifiant de version et liste complète des fichiers
+ * générés, pour que l'application entière (écrans à la demande compris) fonctionne hors ligne.
+ */
+function quantroServiceWorker(): Plugin {
+  let outDir = "dist";
+  const assets: string[] = [];
+  return {
+    name: "quantro-sw",
+    apply: "build",
+    configResolved(config) {
+      outDir = config.build.outDir;
+    },
+    generateBundle(_options, bundle) {
+      const wanted = (f: string) =>
+        f.startsWith("assets/") &&
+        // Polices : seuls les sous-ensembles latins en woff2 servent au français
+        (!/\.(woff2?|ttf)$/.test(f) || (/\.woff2$/.test(f) && /-latin-(ext-)?(wght|opsz|[0-9])/.test(f)));
+      assets.push(...Object.keys(bundle).filter(wanted).map((f) => `/${f}`));
+    },
+    closeBundle() {
+      const swPath = path.resolve(outDir, "sw.js");
+      if (!fs.existsSync(swPath)) return;
+      const buildId = Date.now().toString(36);
+      const sw = fs
+        .readFileSync(swPath, "utf8")
+        .replace("__QUANTRO_BUILD_ID__", buildId)
+        .replace("/* __QUANTRO_ASSETS__ */ []", JSON.stringify(assets.sort()));
+      fs.writeFileSync(swPath, sw);
+    },
+  };
+}
 
 export default defineConfig({
   server: {
     host: "::",
     port: 8080,
   },
-  plugins: [react()],
+  plugins: [react(), quantroServiceWorker()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

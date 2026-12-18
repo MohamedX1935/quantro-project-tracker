@@ -8,15 +8,14 @@ import '@fontsource/ibm-plex-mono/500.css';
 import '@fontsource/ibm-plex-mono/600.css';
 import './index.css';
 import { initMonitoring } from './lib/monitoring';
+import { registerServiceWorker } from './lib/pwa';
+import { Capacitor } from '@capacitor/core';
 
 void initMonitoring();
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch((err) => {
-      console.warn('Service Worker non enregistré:', err);
-    });
-  });
+// Dans l'application mobile (Capacitor), le code est déjà embarqué : pas de service worker
+if (import.meta.env.PROD && !Capacitor.isNativePlatform()) {
+  registerServiceWorker();
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

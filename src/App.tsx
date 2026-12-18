@@ -7,13 +7,15 @@ import { OrganizationProvider } from "@/contexts/OrganizationContext";
 import { ProjectProvider } from "@/contexts/ProjectContext";
 import { lazy, Suspense } from "react";
 import { SectionFallback } from "./components/SectionFallback";
+import { UpdateBanner } from "./components/PwaPrompts";
+import { importWithReload } from "./lib/pwa";
 
 // Pages chargées à la demande (l'écran de connexion reste dans le paquet initial)
-const Index = lazy(() => import("./pages/Index"));
-const ProjectDetails = lazy(() => import("./pages/ProjectDetails"));
-const NotFound = lazy(() => import("./pages/NotFound"));
-const LegalPage = lazy(() => import("./pages/legal/LegalPage"));
-const ReceptionPage = lazy(() => import("./pages/ReceptionPage"));
+const Index = lazy(importWithReload(() => import("./pages/Index")));
+const ProjectDetails = lazy(importWithReload(() => import("./pages/ProjectDetails")));
+const NotFound = lazy(importWithReload(() => import("./pages/NotFound")));
+const LegalPage = lazy(importWithReload(() => import("./pages/legal/LegalPage")));
+const ReceptionPage = lazy(importWithReload(() => import("./pages/ReceptionPage")));
 import LoginPage from "./components/LoginPage";
 import { ForcePasswordChange } from "./components/ForcePasswordChange";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
@@ -80,6 +82,7 @@ const App = () => (
     <AuthProvider>
       <TooltipProvider>
         <Toaster />
+        <UpdateBanner />
         <AppContent />
       </TooltipProvider>
     </AuthProvider>

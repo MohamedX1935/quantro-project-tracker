@@ -17,3 +17,10 @@
 3. **Sentry** (gratuit) : créer un projet React, puis ajouter `VITE_SENTRY_DSN` dans Vercel → Settings → Environment Variables.
 4. **PostHog** (gratuit, facultatif) : créer un projet EU, puis ajouter `VITE_POSTHOG_KEY` dans Vercel.
 5. Vérifier une fois sur l'aperçu Vercel de la PR qu'un export PDF et Word fonctionne bien avec la CSP appliquée.
+
+## Application mobile (Lot 10, Capacitor)
+- Le même code React est embarqué dans des projets natifs `android/` et `ios/`.
+- Chaque PR construit un APK Android de test (artefact `quantro-android-debug` de la CI), installable sur un téléphone pour essai.
+- Développement local : `npm run mobile:android` (Android Studio) ou `npm run mobile:ios` (Xcode, sur Mac). La CLI Capacitor 9 demande Node 24.
+- Ajouter `https://localhost,capacitor://localhost` au secret `ALLOWED_ORIGINS` de la fonction `admin-users`, et renseigner `VITE_PUBLIC_APP_URL` (adresse du site) pour que les liens envoyés aux clients pointent vers le web.
+- **Étapes payantes, hors du code** : la publication sur Google Play coûte 25 $ une fois, et l'App Store 99 $ par an (compte Apple Developer). L'APK de test et l'installation directe sur Android restent gratuits.
