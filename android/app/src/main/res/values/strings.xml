@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Quantro</string>
+    <string name="title_activity_main">Quantro</string>
+    <string name="package_name">ma.quantro.app</string>
+    <string name="custom_url_scheme">ma.quantro.app</string>
+</resources>
