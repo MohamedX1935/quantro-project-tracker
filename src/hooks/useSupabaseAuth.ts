@@ -4,6 +4,13 @@ import type { User } from '@/contexts/AuthContext';
 
 const INTERNAL_EMAIL_DOMAIN = 'quantro.local';
 
+export class AccountSuspendedError extends Error {
+  constructor() {
+    super('ACCOUNT_SUSPENDED');
+    this.name = 'AccountSuspendedError';
+  }
+}
+
 export const normalizeLoginEmail = (identifier: string): string => {
   const trimmed = identifier.trim().toLowerCase();
   return trimmed.includes('@') ? trimmed : `${trimmed}@${INTERNAL_EMAIL_DOMAIN}`;
@@ -81,10 +88,27 @@ export const useSupabaseAuth = () => {
           return;
         }
 
+        if (data.role !== 'root') {
+          const { data: status } = await supabase.rpc('get_my_account_status');
+          const row = Array.isArray(status) ? status[0] : status;
+          if (row && row.organization_active === false) {
+            // Abonnement suspendu : la base refuse déjà toute donnée, on ferme la session proprement.
+            loadedUserIdRef.current = null;
+            await supabase.auth.signOut();
+            setUser(null);
+            setAllUsers([]);
+            throw new AccountSuspendedError();
+          }
+        }
+
         loadedUserIdRef.current = data.id;
         setUser(mapAppUser(data));
         await fetchUsers();
       } catch (err) {
+        if (err instanceof AccountSuspendedError) {
+          if (force) throw err;
+          return;
+        }
         console.error('Error loading session profile:', err);
         loadedUserIdRef.current = null;
         setUser(null);
@@ -200,27 +224,42 @@ export const useSupabaseAuth = () => {
     return res.success;
   };
 
-  const deleteUser = async (userId: string): Promise<boolean> => {
+  const deleteUser = async (
+    userId: string,
+    transferToUserId?: string
+  ): Promise<{ success: boolean; error?: string }> => {
     try {
       const { data, error } = await supabase.functions.invoke('admin-users', {
         body: {
           action: 'delete',
           userId,
+          ...(transferToUserId ? { transferToUserId } : {}),
         },
       });
 
       if (error || data?.error) {
-        console.error('Error deleting user:', error ?? data?.error);
-        return false;
+        let message: string | undefined = data?.error;
+        // Les réponses non 2xx arrivent dans error.context (FunctionsHttpError)
+        const ctx = (error as { context?: Response } | null)?.context;
+        if (!message && ctx && typeof ctx.json === 'function') {
+          try {
+            message = (await ctx.json())?.error;
+          } catch {
+            /* corps illisible */
+          }
+        }
+        console.error('Error deleting user:', message ?? error);
+        return { success: false, error: message };
       }
 
       await fetchUsers();
-      return true;
+      return { success: true };
     } catch (err) {
       console.error('Error deleting user:', err);
-      return false;
+      return { success: false };
     }
   };
+
 
   return {
     user,

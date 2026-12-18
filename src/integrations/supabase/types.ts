@@ -563,7 +563,14 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      get_my_account_status: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          role: string
+          organization_active: boolean
+          organization_name: string | null
+        }[]
+      }
     }
     Enums: {
       [_ in never]: never

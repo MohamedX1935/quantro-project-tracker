@@ -31,3 +31,10 @@ PGHOST=localhost PGUSER=postgres scripts/db-test.sh
 
 Le script crée une base vierge, simule l'environnement Supabase (`supabase/tests/00_supabase_stub.sql`),
 applique toutes les migrations puis vérifie l'isolation entre PME rôle par rôle.
+
+## Réglages de sécurité à faire dans Supabase (gratuits)
+
+- Edge function `admin-users` : définir le secret `ALLOWED_ORIGINS` avec le ou les domaines de l'application
+  (`npx supabase secrets set ALLOWED_ORIGINS="https://app.votre-domaine.ma"`). Sans lui, l'appel reste ouvert à toute origine.
+- Après une semaine sans violation dans la console du navigateur, remplacer dans `vercel.json`
+  `Content-Security-Policy-Report-Only` par `Content-Security-Policy` pour l'appliquer.

@@ -44,7 +44,10 @@ interface AuthContextType {
     specialty?: string;
     organizationId?: string;
   }) => Promise<{ success: boolean; error?: string }>;
-  deleteUser: (userId: string) => Promise<boolean>;
+  deleteUser: (
+    userId: string,
+    transferToUserId?: string
+  ) => Promise<{ success: boolean; error?: string }>;
   refreshUsers: () => Promise<void>;
   isAuthenticated: boolean;
 }
