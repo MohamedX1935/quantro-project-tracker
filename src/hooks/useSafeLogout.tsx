@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { listOfflineDraftTaskIds, purgeOfflineDrafts } from '@/lib/offlineDraftStore';
-import { closeOfflineDb, getOfflineState } from '@/lib/offline/db';
+import { countPendingChanges } from '@/lib/offline/outbox';
 
 /**
  * Déconnexion qui protège les brouillons hors ligne : s'il reste des rapports non envoyés,
@@ -17,8 +17,7 @@ export function useSafeLogout() {
     setIsLoggingOut(true);
     try {
       if (user) await purgeOfflineDrafts(user.id);
-      await closeOfflineDb({ clear: true }).catch(() => undefined);
-      await logout();
+      await logout(); // efface aussi le cache et les modifications en attente de ce compte
     } finally {
       setIsLoggingOut(false);
       setPendingDrafts(0);
@@ -27,8 +26,7 @@ export function useSafeLogout() {
 
   const requestLogout = async () => {
     const drafts = user ? await listOfflineDraftTaskIds(user.id) : [];
-    const offlineDb = getOfflineState().db;
-    const queued = offlineDb ? (await offlineDb.getUploadQueueStats().catch(() => ({ count: 0 }))).count : 0;
+    const queued = await countPendingChanges().catch(() => 0);
     if (drafts.length + queued > 0) {
       setPendingDrafts(drafts.length + queued);
       return;

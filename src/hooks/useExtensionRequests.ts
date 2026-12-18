@@ -4,6 +4,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { reportDbError } from '@/lib/dbErrors';
 import { useAuth } from '@/contexts/AuthContext';
 import { notifyStatsChanged } from '@/hooks/useAdminStats';
+import { insertWithOfflineFallback, listPendingInserts, type InsertOp } from '@/lib/offline/outbox';
+import { useRefetchOnResync } from '@/lib/offline/useOfflineSync';
 
 export interface ExtensionRequest {
   id: string;
@@ -28,6 +30,27 @@ export interface ExtensionRequest {
     last_name: string;
     username: string;
   };
+  /** Demande faite sans réseau, gardée sur l'appareil en attendant l'envoi. */
+  pending_sync?: boolean;
+}
+
+/** Demande créée hors ligne, affichée comme les autres en attendant l'envoi. */
+function pendingToRequest(op: InsertOp): ExtensionRequest {
+  const row = op.row as { id: string; task_id: string; employee_id: string; reason: string; requested_extension: string | null };
+  const created = new Date(op.createdAt).toISOString();
+  return {
+    id: row.id,
+    task_id: row.task_id,
+    employee_id: row.employee_id,
+    reason: row.reason,
+    requested_extension: row.requested_extension,
+    status: 'En attente',
+    admin_response: null,
+    created_at: created,
+    updated_at: created,
+    task: { id: row.task_id, title: op.label, project: { name: '' } },
+    pending_sync: true,
+  };
 }
 
 export const useExtensionRequests = () => {
@@ -36,8 +59,8 @@ export const useExtensionRequests = () => {
   const [error, setError] = useState<string | null>(null);
   const { user, activeOrgId } = useAuth();
 
-  const fetchExtensionRequests = useCallback(async () => {
-    setIsLoading(true);
+  const fetchExtensionRequests = useCallback(async (silent = false) => {
+    if (!silent) setIsLoading(true);
     setError(null);
 
     try {
@@ -123,7 +146,15 @@ export const useExtensionRequests = () => {
         };
       }) || [];
 
-      setRequests(transformedRequests);
+      // Collaborateur : ses demandes faites hors ligne, pas encore envoyées.
+      const pending =
+        user?.role === 'employee'
+          ? (await listPendingInserts('extension_requests'))
+              .filter((op) => !transformedRequests.some((r) => r.id === op.row.id))
+              .map(pendingToRequest)
+          : [];
+
+      setRequests([...pending.reverse(), ...transformedRequests]);
     } catch (error) {
       console.error('Error fetching extension requests:', error);
       setError('Erreur de connexion');
@@ -132,31 +163,33 @@ export const useExtensionRequests = () => {
     }
   }, [user, activeOrgId]);
 
+  /**
+   * Demande de prolongation : envoyée tout de suite si le réseau répond, sinon
+   * gardée sur l'appareil ('queued') et envoyée automatiquement au retour du réseau.
+   */
   const createExtensionRequest = async (requestData: {
     task_id: string;
     reason: string;
     requested_extension: string;
-  }) => {
+    task_title?: string;
+  }): Promise<'sent' | 'queued' | false> => {
     if (!user) return false;
 
     try {
-      const { error } = await supabase
-        .from('extension_requests')
-        .insert({
+      const { queued } = await insertWithOfflineFallback({
+        table: 'extension_requests',
+        row: {
           task_id: requestData.task_id,
           employee_id: user.id,
           reason: requestData.reason,
-          requested_extension: requestData.requested_extension
-        });
+          requested_extension: requestData.requested_extension,
+        },
+        label: requestData.task_title ? `Demande de délai — ${requestData.task_title}` : 'Demande de délai',
+      });
 
-      if (error) {
-        reportDbError('Demande de délai non envoyée', error);
-        return false;
-      }
-
-      await fetchExtensionRequests();
-      notifyStatsChanged();
-      return true;
+      await fetchExtensionRequests(true);
+      if (!queued) notifyStatsChanged();
+      return queued ? 'queued' : 'sent';
     } catch (error) {
       reportDbError('Demande de délai non envoyée', error as Error);
       return false;
@@ -189,12 +222,14 @@ export const useExtensionRequests = () => {
     }
   }, [user, fetchExtensionRequests]);
 
+  useRefetchOnResync(() => (user ? fetchExtensionRequests(true) : undefined));
+
   return {
     requests,
     isLoading,
     error,
     createExtensionRequest,
     updateExtensionRequest,
-    refreshRequests: fetchExtensionRequests
+    refreshRequests: () => fetchExtensionRequests()
   };
 };

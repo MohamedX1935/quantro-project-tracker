@@ -109,10 +109,12 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
         setSelectedTask(task ?? null);
         setIsReportDialogOpen(true);
       } else {
-        await updateTaskStatus(taskId, newStatus);
+        const queued = await updateTaskStatus(taskId, newStatus);
         toast({
-          title: "Statut mis à jour",
-          description: `La tâche a été marquée comme "${newStatus}".`,
+          title: queued ? "Statut enregistré sur l’appareil" : "Statut mis à jour",
+          description: queued
+            ? `La tâche est marquée « ${newStatus} ». Pas de réseau : l’envoi se fera automatiquement au retour de la connexion.`
+            : `La tâche a été marquée comme "${newStatus}".`,
         });
       }
     } catch (err) {
@@ -152,16 +154,22 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
   const handleSubmitExtensionRequest = async (requestData: ExtensionRequestFormData) => {
     if (!selectedTask) return;
     try {
-      const success = await createExtensionRequest({
+      const result = await createExtensionRequest({
         task_id: selectedTask.id,
         reason: requestData.reason,
         requested_extension: requestData.extension,
+        task_title: selectedTask.title,
       });
 
-      if (success) {
+      if (result === "sent") {
         toast({
           title: "Demande envoyée",
           description: "Votre demande de prolongation a été envoyée à l'administrateur.",
+        });
+      } else if (result === "queued") {
+        toast({
+          title: "Demande enregistrée sur l’appareil",
+          description: "Pas de réseau : elle sera envoyée à l'administrateur automatiquement au retour de la connexion.",
         });
       }
     } catch {

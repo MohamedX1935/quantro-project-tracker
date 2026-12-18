@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { useRefetchOnResync } from '@/lib/offline/useOfflineSync';
 
 export const STATS_CHANGED_EVENT = 'quantro:stats-changed';
 
@@ -168,6 +169,8 @@ export const useAdminStats = () => {
   useEffect(() => {
     fetchStats();
   }, [fetchStats]);
+
+  useRefetchOnResync(fetchStats);
 
   useEffect(() => {
     const handleChanged = () => {

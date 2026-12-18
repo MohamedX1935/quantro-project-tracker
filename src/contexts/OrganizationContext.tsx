@@ -11,6 +11,7 @@ import React, {
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { notifyStatsChanged } from '@/hooks/useAdminStats';
+import { useRefetchOnResync } from '@/lib/offline/useOfflineSync';
 
 export type OrganizationPlan = 'starter' | 'pro' | 'enterprise';
 
@@ -34,8 +35,6 @@ export interface Organization {
   footer_note: string | null;
   /** souple : réserves levées par le chef de projet ; strict : visa du client requis via le lien de réception */
   reception_mode?: 'souple' | 'strict';
-  /** Option d'abonnement « hors ligne complet » (Lot 9), activée par le root uniquement */
-  offline_enabled?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -145,6 +144,8 @@ export const OrganizationProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     fetchOrganizations();
   }, [fetchOrganizations]);
+
+  useRefetchOnResync(fetchOrganizations);
 
   const organization = useMemo(() => {
     if (organizations.length === 0) return null;

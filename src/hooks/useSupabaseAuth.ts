@@ -8,6 +8,7 @@ import {
   readStoredSessionUserId,
   saveOfflineProfile,
 } from '@/lib/offline/profileCache';
+import { clearOfflineData, setOfflineOwner } from '@/lib/offline/readCache';
 
 const INTERNAL_EMAIL_DOMAIN = 'quantro.local';
 
@@ -71,6 +72,7 @@ export const useSupabaseAuth = () => {
   const loadSessionProfile = useCallback(
     async (userId: string | null, force = false) => {
       if (!userId) {
+        setOfflineOwner(null);
         loadedUserIdRef.current = null;
         setUser(null);
         setAllUsers([]);
@@ -83,6 +85,9 @@ export const useSupabaseAuth = () => {
         return;
       }
 
+      // Données de ce compte gardées sur l'appareil (cache de lecture et saisies hors ligne).
+      setOfflineOwner(userId);
+
       try {
         const { data, error } = await supabase
           .from('app_users')
@@ -91,7 +96,7 @@ export const useSupabaseAuth = () => {
           .single();
 
         if (error && isNetworkFailure(error)) {
-          // Sans réseau : profil gardé sur l'appareil si la licence hors ligne est valide.
+          // Sans réseau : profil gardé sur l'appareil lors de la dernière connexion.
           const cached = loadOfflineProfile(userId);
           if (cached) {
             loadedUserIdRef.current = cached.id;
@@ -102,6 +107,7 @@ export const useSupabaseAuth = () => {
 
         if (error || !data) {
           console.error('Profile not found for authenticated user:', error);
+          setOfflineOwner(null);
           loadedUserIdRef.current = null;
           setUser(null);
           setAllUsers([]);
@@ -127,7 +133,13 @@ export const useSupabaseAuth = () => {
         );
         loadedUserIdRef.current = data.id;
         const profile = mapAppUser(data);
-        if (profile.role !== 'root') saveOfflineProfile(profile);
+        if (profile.role !== 'root') {
+          saveOfflineProfile(profile);
+        } else {
+          // Console multi-entreprises : rien n'est gardé sur l'appareil.
+          setOfflineOwner(null);
+          void clearOfflineData(profile.id);
+        }
         setUser(profile);
         await fetchUsers();
       } catch (err) {
@@ -150,7 +162,7 @@ export const useSupabaseAuth = () => {
 
     supabase.auth.getSession().then(({ data: { session }, error }) => {
       if (!mounted) return;
-      // Jeton expiré et pas de réseau : on reprend l'utilisateur stocké (profil hors ligne requis).
+      // Jeton expiré et pas de réseau : on reprend l'utilisateur stocké (profil gardé sur l'appareil).
       const offlineUserId = !session && isNetworkFailure(error) ? readStoredSessionUserId() : null;
       loadSessionProfile(session?.user?.id ?? offlineUserId);
     });
@@ -193,7 +205,11 @@ export const useSupabaseAuth = () => {
   };
 
   const logoutUser = async (): Promise<void> => {
-    if (loadedUserIdRef.current) clearOfflineProfile(loadedUserIdRef.current);
+    if (loadedUserIdRef.current) {
+      clearOfflineProfile(loadedUserIdRef.current);
+      await clearOfflineData(loadedUserIdRef.current);
+    }
+    setOfflineOwner(null);
     loadedUserIdRef.current = null;
     await supabase.auth.signOut();
     setUser(null);

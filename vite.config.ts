@@ -11,7 +11,6 @@ import type { Plugin } from "vite";
 function quantroServiceWorker(): Plugin {
   let outDir = "dist";
   const assets: string[] = [];
-  const offlineDbAssets: string[] = [];
   return {
     name: "quantro-sw",
     apply: "build",
@@ -21,18 +20,9 @@ function quantroServiceWorker(): Plugin {
     generateBundle(_options, bundle) {
       const wanted = (f: string) =>
         f.startsWith("assets/") &&
-        // SQLite WebAssembly du hors ligne complet (Lot 9) : plusieurs Mo, utile seulement aux
-        // comptes avec l'option. Mis en cache à la première ouverture (cache d'exécution du SW).
-        !/\.wasm$/.test(f) &&
-        !/wa-sqlite/.test(f) &&
         // Polices : seuls les sous-ensembles latins en woff2 servent au français
         (!/\.(woff2?|ttf)$/.test(f) || (/\.woff2$/.test(f) && /-latin-(ext-)?(wght|opsz|[0-9])/.test(f)));
       assets.push(...Object.keys(bundle).filter(wanted).map((f) => `/${f}`));
-      offlineDbAssets.push(
-        ...Object.keys(bundle)
-          .filter((f) => f.startsWith("assets/") && /wa-sqlite-async-.*\.(js|wasm)$/.test(f) && !/^assets\/mc-/.test(f))
-          .map((f) => `/${f}`),
-      );
     },
     closeBundle() {
       const swPath = path.resolve(outDir, "sw.js");
@@ -41,8 +31,7 @@ function quantroServiceWorker(): Plugin {
       const sw = fs
         .readFileSync(swPath, "utf8")
         .replace("__QUANTRO_BUILD_ID__", buildId)
-        .replace("/* __QUANTRO_ASSETS__ */ []", JSON.stringify(assets.sort()))
-        .replace("/* __QUANTRO_OFFLINE_DB_ASSETS__ */ []", JSON.stringify(offlineDbAssets.sort()));
+        .replace("/* __QUANTRO_ASSETS__ */ []", JSON.stringify(assets.sort()));
       fs.writeFileSync(swPath, sw);
     },
   };
@@ -54,13 +43,6 @@ export default defineConfig({
     port: 8080,
   },
   plugins: [react(), quantroServiceWorker()],
-  // PowerSync (Lot 9) : SQLite en WebAssembly exécuté dans des workers ES.
-  optimizeDeps: {
-    exclude: ["@powersync/web", "@journeyapps/wa-sqlite"],
-  },
-  worker: {
-    format: "es",
-  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

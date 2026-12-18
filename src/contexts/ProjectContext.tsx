@@ -5,6 +5,7 @@ import { reportDbError } from '@/lib/dbErrors';
 import { useAuth } from '@/contexts/AuthContext';
 import { notifyStatsChanged } from '@/hooks/useAdminStats';
 import { normalizeSectorPackId, SECTOR_PACKS } from '@/lib/sectorPacks';
+import { useRefetchOnResync } from '@/lib/offline/useOfflineSync';
 
 export interface Project {
   id: string;
@@ -271,6 +272,8 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
       refreshProjects();
     }
   }, [userId, refreshProjects]);
+
+  useRefetchOnResync(() => (userId ? refreshProjects() : undefined));
 
   return (
     <ProjectContext.Provider

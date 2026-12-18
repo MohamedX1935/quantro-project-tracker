@@ -1,28 +1,45 @@
-import { useEffect, useState } from 'react';
-import { useAuth } from '@/contexts/AuthContext';
-import { canUseLocalData, getOfflineState, openOfflineDb, subscribeOfflineState, type OfflineState } from './db';
-import { offlineDaysLeft, readOfflineLicense } from './license';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { countPendingChanges, flushOutbox } from './outbox';
+import { OFFLINE_RESYNC_EVENT, getOfflineStatus, requestResync, setOfflineStatus, subscribeOfflineStatus } from './status';
 
-/** État de la synchronisation hors ligne pour l'utilisateur connecté. */
-export function useOfflineSync() {
-  const { user } = useAuth();
-  const [state, setState] = useState<OfflineState>(getOfflineState());
+let started = false;
 
-  useEffect(() => subscribeOfflineState(setState), []);
+/** Écoute le réseau une seule fois pour toute l'application et envoie les modifications au retour. */
+function startOfflineSync() {
+  if (started || typeof window === 'undefined') return;
+  started = true;
 
-  useEffect(() => {
-    if (!user) return;
-    openOfflineDb(user.id, user.role).catch((err) => {
-      console.warn('Synchronisation hors ligne indisponible', err);
+  window.addEventListener('online', () => {
+    const wasShowingCache = getOfflineStatus().cachedSince !== null;
+    setOfflineStatus({ online: true });
+    void flushOutbox().finally(() => {
+      if (wasShowingCache) requestResync();
     });
-  }, [user]);
+  });
+  window.addEventListener('offline', () => setOfflineStatus({ online: false }));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void flushOutbox();
+  });
+}
 
-  const license = user ? readOfflineLicense(user.id) : null;
-  return {
-    enabled: Boolean(state.db),
-    db: state.db,
-    status: state.status,
-    useLocal: canUseLocalData(state),
-    daysLeft: offlineDaysLeft(license),
-  };
+/** État du mode hors ligne (réseau, cache affiché, modifications en attente). */
+export function useOfflineSync() {
+  useEffect(() => {
+    startOfflineSync();
+    void countPendingChanges().then((pending) => {
+      if (pending > 0) void flushOutbox();
+    });
+  }, []);
+  return useSyncExternalStore(subscribeOfflineStatus, getOfflineStatus, getOfflineStatus);
+}
+
+/** Relance un chargement quand le réseau revient ou que des modifications hors ligne ont été envoyées. */
+export function useRefetchOnResync(refetch: () => unknown) {
+  const ref = useRef(refetch);
+  ref.current = refetch;
+  useEffect(() => {
+    const handler = () => void ref.current();
+    window.addEventListener(OFFLINE_RESYNC_EVENT, handler);
+    return () => window.removeEventListener(OFFLINE_RESYNC_EVENT, handler);
+  }, []);
 }
