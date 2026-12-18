@@ -1,5 +1,5 @@
-const CACHE_NAME = 'quantro-shell-v3';
-const PRECACHE_URLS = ['/', '/index.html', '/favicon.svg', '/pwa-icon.svg', '/manifest.webmanifest'];
+const CACHE_NAME = 'quantro-shell-v4';
+const PRECACHE_URLS = ['/', '/index.html', '/favicon.svg', '/pwa-icon.svg', '/pwa-192.png', '/apple-touch-icon.png', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

@@ -32,6 +32,8 @@ export interface Organization {
   phone: string | null;
   contact_email: string | null;
   footer_note: string | null;
+  /** souple : réserves levées par le chef de projet ; strict : visa du client requis via le lien de réception */
+  reception_mode?: 'souple' | 'strict';
   created_at: string;
   updated_at: string;
 }

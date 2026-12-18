@@ -31,3 +31,6 @@ supabase/.temp/
 test-results
 playwright-report
 coverage
+lighthouse-report
+.lighthouseci
+deno.lock

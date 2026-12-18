@@ -1,7 +1,7 @@
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, useLocation, matchPath } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { OrganizationProvider } from "@/contexts/OrganizationContext";
 import { ProjectProvider } from "@/contexts/ProjectContext";
@@ -12,16 +12,31 @@ import { SectionFallback } from "./components/SectionFallback";
 const Index = lazy(() => import("./pages/Index"));
 const ProjectDetails = lazy(() => import("./pages/ProjectDetails"));
 const NotFound = lazy(() => import("./pages/NotFound"));
+const LegalPage = lazy(() => import("./pages/legal/LegalPage"));
+const ReceptionPage = lazy(() => import("./pages/ReceptionPage"));
 import LoginPage from "./components/LoginPage";
 import { ForcePasswordChange } from "./components/ForcePasswordChange";
+import { AppErrorBoundary } from "./components/AppErrorBoundary";
+import { setMonitoringUser } from "./lib/monitoring";
+import { useEffect } from "react";
+
+// Adresses de l'espace connecté : sans session, elles mènent à l'écran de connexion
+const APP_ROUTES = ["/", "/project/:projectId"];
 
 const queryClient = new QueryClient();
 
-const AppContent = () => {
+const PrivateApp = () => {
   const { isAuthenticated, user, mustChangePassword } = useAuth();
+  const location = useLocation();
+
+  useEffect(() => {
+    setMonitoringUser(user?.id ?? null, user?.organizationId);
+  }, [user?.id, user?.organizationId]);
 
   if (!isAuthenticated || !user) {
-    return <LoginPage />;
+    // Adresse inconnue sans session : vraie page 404 plutôt qu'un formulaire de connexion
+    const isAppRoute = APP_ROUTES.some((pattern) => matchPath(pattern, location.pathname));
+    return isAppRoute ? <LoginPage /> : <NotFound />;
   }
 
   if (mustChangePassword) {
@@ -33,21 +48,34 @@ const AppContent = () => {
   return (
     <OrganizationProvider>
       <ProjectProvider>
-        <BrowserRouter>
-          <Suspense fallback={<SectionFallback />}>
-            <Routes>
-              <Route path="/" element={<Index />} />
-              <Route path="/project/:projectId" element={<ProjectDetails />} />
-              <Route path="*" element={<NotFound />} />
-            </Routes>
-          </Suspense>
-        </BrowserRouter>
+        <Routes>
+          <Route path="/" element={<Index />} />
+          <Route path="/project/:projectId" element={<ProjectDetails />} />
+          <Route path="*" element={<NotFound />} />
+        </Routes>
       </ProjectProvider>
     </OrganizationProvider>
   );
 };
 
+const AppContent = () => (
+  <BrowserRouter>
+    <Suspense fallback={<SectionFallback />}>
+      <Routes>
+        {/* Pages publiques, accessibles sans compte */}
+        <Route path="/mentions-legales" element={<LegalPage slug="mentions-legales" />} />
+        <Route path="/confidentialite" element={<LegalPage slug="confidentialite" />} />
+        <Route path="/cgu" element={<LegalPage slug="cgu" />} />
+        {/* Lien de réception envoyé au client (sans compte) */}
+        <Route path="/reception/:token" element={<ReceptionPage />} />
+        <Route path="*" element={<PrivateApp />} />
+      </Routes>
+    </Suspense>
+  </BrowserRouter>
+);
+
 const App = () => (
+  <AppErrorBoundary>
   <QueryClientProvider client={queryClient}>
     <AuthProvider>
       <TooltipProvider>
@@ -56,6 +84,7 @@ const App = () => (
       </TooltipProvider>
     </AuthProvider>
   </QueryClientProvider>
+  </AppErrorBoundary>
 );
 
 export default App;
