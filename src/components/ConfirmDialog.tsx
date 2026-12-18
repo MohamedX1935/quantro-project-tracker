@@ -1,3 +1,4 @@
+import type React from "react";
 import { Loader2 } from "lucide-react";
 import {
   AlertDialog,
@@ -21,6 +22,7 @@ interface ConfirmDialogProps {
   variant?: "default" | "destructive" | "success";
   isLoading?: boolean;
   onConfirm: () => void | Promise<void>;
+  children?: React.ReactNode;
 }
 
 export const ConfirmDialog = ({
@@ -33,6 +35,7 @@ export const ConfirmDialog = ({
   variant = "default",
   isLoading = false,
   onConfirm,
+  children,
 }: ConfirmDialogProps) => {
   const confirmClasses =
     variant === "destructive"
@@ -52,6 +55,7 @@ export const ConfirmDialog = ({
             {description}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {children}
         <AlertDialogFooter className="mt-2 border-t border-[#EFECE6] pt-4">
           <AlertDialogCancel
             disabled={isLoading}
