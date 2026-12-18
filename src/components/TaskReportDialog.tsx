@@ -38,7 +38,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import SignaturePad, { type SignaturePadHandle } from "@/components/SignaturePad";
 import type { TaskReport, CreateReportInput } from "@/hooks/useTaskReports";
-import { capturePunctualGps, type PunctualGpsPosition } from "@/lib/probativeUtils";
+import { capturePunctualGps, sha256OfBlob, type PunctualGpsPosition } from "@/lib/probativeUtils";
 import {
   buildExecutiveSummary,
   cleanAndFormatNotes,
@@ -142,6 +142,7 @@ const TaskReportDialog = ({
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [hasClientSignature, setHasClientSignature] = useState(false);
   const [restoredSigBlob, setRestoredSigBlob] = useState<Blob | null>(null);
+  const [restoredSigCapturedAt, setRestoredSigCapturedAt] = useState<string | null>(null);
   const [gpsPosition, setGpsPosition] = useState<PunctualGpsPosition | null>(null);
   const [isLocatingGps, setIsLocatingGps] = useState(false);
 
@@ -261,6 +262,7 @@ const TaskReportDialog = ({
           setSignerEmail(idbDraft.signerEmail || "");
           setConsentAccepted(Boolean(idbDraft.consentAccepted));
           setRestoredSigBlob(idbDraft.signatureBlob);
+          setRestoredSigCapturedAt(idbDraft.signatureCapturedAtIso || idbDraft.savedAtIso || null);
           setHasClientSignature(true);
           setGpsPosition(idbDraft.gpsPosition || null);
         }
@@ -346,6 +348,7 @@ const TaskReportDialog = ({
         signerEmail: enableClientSig ? signerEmail : undefined,
         consentAccepted: enableClientSig ? consentAccepted : undefined,
         signatureBlob: restoredSigBlob,
+        signatureCapturedAtIso: restoredSigBlob ? restoredSigCapturedAt ?? undefined : undefined,
         gpsPosition,
       })
         .then(() => setDraftSavedAt(nowLabel))
@@ -379,6 +382,7 @@ const TaskReportDialog = ({
     signerEmail,
     consentAccepted,
     restoredSigBlob,
+    restoredSigCapturedAt,
     gpsPosition,
   ]);
 
@@ -589,8 +593,10 @@ const TaskReportDialog = ({
     setIsSubmitting(true);
     try {
       let sigBlob: Blob | null = restoredSigBlob;
+      let sigCapturedAt: string | undefined = restoredSigCapturedAt ?? undefined;
       if (enableClientSig && sigPadRef.current && !sigPadRef.current.isEmpty()) {
         sigBlob = await sigPadRef.current.toPngBlob();
+        sigCapturedAt = new Date().toISOString();
       }
 
       const nowLabel = new Date().toLocaleTimeString("fr-FR", {
@@ -628,6 +634,7 @@ const TaskReportDialog = ({
         signerEmail: enableClientSig ? signerEmail : undefined,
         consentAccepted: enableClientSig ? consentAccepted : undefined,
         signatureBlob: sigBlob,
+        signatureCapturedAtIso: sigBlob ? sigCapturedAt : undefined,
         gpsPosition,
       });
 
@@ -673,6 +680,7 @@ const TaskReportDialog = ({
         size: item.file.size,
         type: item.file.type,
         caption: item.caption.trim() || undefined,
+        sha256: await sha256OfBlob(item.file),
       });
     }
 
@@ -725,12 +733,13 @@ const TaskReportDialog = ({
 
       let uploadedSigPath: string | undefined;
       let signedAtIso: string | undefined;
+      let signatureSha256: string | undefined;
+      let capturedOffline = false;
 
       if (canCollectSig && user) {
+        const drawnNow = Boolean(sigPadRef.current && !sigPadRef.current.isEmpty());
         const sigBlob =
-          (sigPadRef.current && !sigPadRef.current.isEmpty()
-            ? await sigPadRef.current.toPngBlob()
-            : restoredSigBlob) ?? null;
+          (drawnNow ? await sigPadRef.current!.toPngBlob() : restoredSigBlob) ?? null;
 
         if (!sigBlob) {
           throw new Error("Impossible d'extraire l'image de la signature.");
@@ -745,7 +754,12 @@ const TaskReportDialog = ({
         if (sigErr) {
           throw new Error("Erreur lors de l'enregistrement de la signature client.");
         }
-        signedAtIso = new Date().toISOString();
+        signatureSha256 = await sha256OfBlob(sigBlob);
+        // Signature restaurée d'un brouillon hors ligne : on conserve l'heure réelle de signature
+        capturedOffline = !drawnNow && Boolean(restoredSigCapturedAt);
+        signedAtIso = capturedOffline && restoredSigCapturedAt
+          ? restoredSigCapturedAt
+          : new Date().toISOString();
       }
 
       const cleanedReadings = technicalReadings.filter(
@@ -775,6 +789,8 @@ const TaskReportDialog = ({
               client_signer_role: signerRole.trim(),
               client_signer_email: signerEmail.trim() || undefined,
               client_signature_path: uploadedSigPath,
+              client_signature_sha256: signatureSha256,
+              signature_captured_offline: capturedOffline,
               client_signed_at: signedAtIso,
               client_consent_accepted: true,
               signed_latitude: gpsPosition?.latitude ?? null,
@@ -794,6 +810,15 @@ const TaskReportDialog = ({
       onOpenChange(false);
     } catch (err: any) {
       console.error("Erreur soumission rapport:", err);
+      if (err?.code === "42501" || err?.code === "22007") {
+        // Refus métier de la base (PV scellé, droits) : ce n'est pas un problème de réseau
+        toast({
+          title: "Modification refusée",
+          description: err.message,
+          variant: "destructive",
+        });
+        return;
+      }
       toast({
         title: "Réseau indisponible ou erreur serveur",
         description:

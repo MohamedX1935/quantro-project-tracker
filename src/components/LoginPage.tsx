@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { QuantroBrand } from '@/components/QuantroMark';
 import { useAuth } from '@/contexts/AuthContext';
+import { AccountSuspendedError } from '@/hooks/useSupabaseAuth';
 
 const LoginPage = () => {
   const [identifier, setIdentifier] = useState('');
@@ -26,8 +27,12 @@ const LoginPage = () => {
         setError('Identifiant/email ou mot de passe incorrect.');
       }
     } catch (err) {
-      console.error('Login error:', err);
-      setError('Impossible de joindre le service d’authentification.');
+      if (err instanceof AccountSuspendedError) {
+        setError('L’abonnement de votre entreprise est suspendu. Contactez votre administrateur Quantro.');
+      } else {
+        console.error('Login error:', err);
+        setError('Impossible de joindre le service d’authentification.');
+      }
     } finally {
       setIsLoading(false);
     }

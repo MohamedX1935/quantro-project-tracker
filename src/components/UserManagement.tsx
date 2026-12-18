@@ -45,6 +45,7 @@ const UserManagement = () => {
   const [roleFilter, setRoleFilter] = useState<"ALL" | "root" | "admin" | "employee">("ALL");
   const [userToDelete, setUserToDelete] = useState<User | null>(null);
   const [isDeletingUser, setIsDeletingUser] = useState(false);
+  const [successorId, setSuccessorId] = useState<string>("");
 
   const [newUser, setNewUser] = useState({
     username: "",
@@ -113,22 +114,34 @@ const UserManagement = () => {
     }
   };
 
+  // Administrateurs de la même entreprise pouvant reprendre les projets d'un chef de projet supprimé
+  const successorCandidates = userToDelete
+    ? users.filter(
+        (u) =>
+          u.role === "admin" &&
+          u.id !== userToDelete.id &&
+          u.organizationId === userToDelete.organizationId
+      )
+    : [];
+
   const handleConfirmDeleteUser = async () => {
     if (!userToDelete) return;
     setIsDeletingUser(true);
-    const success = await deleteUser(userToDelete.id);
+    const res = await deleteUser(userToDelete.id, successorId || undefined);
     setIsDeletingUser(false);
 
-    if (success) {
+    if (res.success) {
       toast({
         title: "Utilisateur supprimé",
         description: `Le compte ${userToDelete.username} a été révoqué et supprimé.`,
       });
       setUserToDelete(null);
+      setSuccessorId("");
     } else {
       toast({
         title: "Erreur",
-        description: `Impossible de supprimer l'utilisateur ${userToDelete.username}.`,
+        description:
+          res.error || `Impossible de supprimer l'utilisateur ${userToDelete.username}.`,
         variant: "destructive",
       });
     }
@@ -616,7 +629,12 @@ const UserManagement = () => {
       {/* Modale de confirmation de suppression sécurisée */}
       <ConfirmDialog
         open={!!userToDelete}
-        onOpenChange={(o) => !o && setUserToDelete(null)}
+        onOpenChange={(o) => {
+          if (!o) {
+            setUserToDelete(null);
+            setSuccessorId("");
+          }
+        }}
         title="Supprimer ce compte utilisateur ?"
         description={
           userToDelete
@@ -631,7 +649,27 @@ const UserManagement = () => {
         variant="destructive"
         isLoading={isDeletingUser}
         onConfirm={handleConfirmDeleteUser}
-      />
+      >
+        {userToDelete?.role === "admin" && (
+          <div className="space-y-1.5">
+            <Label className="text-xs font-semibold uppercase tracking-wider text-[#44403B]">
+              Successeur sur ses projets
+            </Label>
+            <Select value={successorId} onValueChange={setSuccessorId}>
+              <SelectTrigger className="rounded-[5px] border-[#D6D1C7] text-sm">
+                <SelectValue placeholder="Requis s'il est responsable de projets" />
+              </SelectTrigger>
+              <SelectContent>
+                {successorCandidates.map((u) => (
+                  <SelectItem key={u.id} value={u.id}>
+                    {u.firstName && u.lastName ? `${u.firstName} ${u.lastName}` : `@${u.username}`}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+      </ConfirmDialog>
     </div>
   );
 };

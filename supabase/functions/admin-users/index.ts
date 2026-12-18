@@ -1,13 +1,29 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
+// Origines autorisées : variable ALLOWED_ORIGINS (liste séparée par des virgules),
+// par ex. "https://app.quantro.ma,http://localhost:8080". Sans variable, la fonction
+// reste ouverte à toutes les origines (comportement historique) : à configurer en production.
+const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+function buildCorsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get('Origin') ?? '';
+  const allowOrigin =
+    ALLOWED_ORIGINS.length === 0 ? '*' : ALLOWED_ORIGINS.includes(origin) ? origin : 'null';
+  return {
+    'Access-Control-Allow-Origin': allowOrigin,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    Vary: 'Origin',
+  };
+}
 
 const INTERNAL_EMAIL_DOMAIN = 'quantro.local';
 
 Deno.serve(async (req: Request) => {
+  const corsHeaders = buildCorsHeaders(req);
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
   }
@@ -342,6 +358,53 @@ Deno.serve(async (req: Request) => {
             }),
             { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
           );
+        }
+      }
+
+      // Un chef de projet supprimé laisserait ses projets sans responsable (plus personne
+      // ne pourrait les modifier ni valider leurs PV) : on exige un successeur.
+      const { count: ownedProjects } = await adminClient
+        .from('projects')
+        .select('id', { count: 'exact', head: true })
+        .eq('created_by', userId);
+
+      if ((ownedProjects ?? 0) > 0) {
+        const transferTo = String(body.transferToUserId ?? '').trim();
+        if (!transferTo) {
+          return new Response(
+            JSON.stringify({
+              error: `Ce compte est responsable de ${ownedProjects} projet(s). Désignez un autre chef de projet de la même entreprise avant de le supprimer.`,
+              code: 'OWNS_PROJECTS',
+              ownedProjects,
+            }),
+            { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+        const { data: successor } = await adminClient
+          .from('app_users')
+          .select('role, organization_id')
+          .eq('id', transferTo)
+          .single();
+        if (
+          !successor ||
+          successor.role !== 'admin' ||
+          successor.organization_id !== target.organization_id ||
+          transferTo === userId
+        ) {
+          return new Response(
+            JSON.stringify({ error: 'Le successeur doit être un administrateur de la même entreprise' }),
+            { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+        const { error: transferError } = await adminClient
+          .from('projects')
+          .update({ created_by: transferTo })
+          .eq('created_by', userId);
+        if (transferError) {
+          return new Response(JSON.stringify({ error: 'Transfert des projets impossible' }), {
+            status: 500,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
         }
       }
 

@@ -35,6 +35,8 @@ export interface StoredOfflineReportDraft {
   signerEmail?: string;
   consentAccepted?: boolean;
   signatureBlob?: Blob | null;
+  // Heure réelle de la signature sur l'appareil (conservée jusqu'à la synchronisation)
+  signatureCapturedAtIso?: string;
   gpsPosition?: PunctualGpsPosition | null;
 }
 
