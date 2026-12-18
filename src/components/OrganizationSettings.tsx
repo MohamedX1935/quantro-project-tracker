@@ -1,3 +1,4 @@
+import type { TaskReport } from "@/hooks/useTaskReports";
 import { ICE_ERROR_MESSAGE, isValidIce, normalizeIce } from "@/lib/validators";
 import { useState, useEffect, useRef } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -197,7 +198,7 @@ const OrganizationSettings = () => {
     setIsGeneratingSample(true);
     try {
       const { exportReportToPdf } = await import("@/lib/reportExporters");
-      const sampleReport: any = {
+      const sampleReport: TaskReport = {
         id: "sample",
         reference_code: `PV-${new Date().getFullYear()}-DEMO`,
         task_id: "sample",
@@ -227,10 +228,10 @@ const OrganizationSettings = () => {
         quality_rating: "excellent",
         delivery_status: "conforme",
         checklist: [
-          { id: "1", label: "Conformité au Bon de Commande & spécifications", checked: true },
-          { id: "2", label: "Essais de mise en service et mesures validés", checked: true },
-          { id: "3", label: "Étiquetage, nettoyage et remise en état des lieux", checked: true },
-          { id: "4", label: "Présentation au responsable site client", checked: true },
+          { label: "Conformité au Bon de Commande & spécifications", checked: true },
+          { label: "Essais de mise en service et mesures validés", checked: true },
+          { label: "Étiquetage, nettoyage et remise en état des lieux", checked: true },
+          { label: "Présentation au responsable site client", checked: true },
         ],
         location: form.address || "Casablanca — Site Client",
         attachments: [],
@@ -249,7 +250,15 @@ const OrganizationSettings = () => {
         signed_longitude: -7.589843,
         signed_accuracy_m: 11.5,
         integrity_sha256: null,
+        integrity_schema: null,
+        client_signature_sha256: null,
+        signature_captured_offline: false,
         sealed_at: new Date().toISOString(),
+        reserve_lifted_at: null,
+        reserve_lifted_by: null,
+        reserve_lift_note: null,
+        reserve_lift_attachment_path: null,
+        reserve_lift_attachment_name: null,
         stamped_pv_path: null,
         stamped_pv_name: null,
         stamped_pv_uploaded_at: null,

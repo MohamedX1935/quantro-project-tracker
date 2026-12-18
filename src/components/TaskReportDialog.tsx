@@ -1,4 +1,4 @@
-import { describeDbError } from "@/lib/dbErrors";
+import { describeDbError, errorCode, errorMessage } from "@/lib/dbErrors";
 import { reportFileProblem } from "@/lib/validators";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -74,8 +74,16 @@ interface PendingFile {
   caption: string;
 }
 
+/** Tâche à documenter (null en révision d'un rapport existant : on lit alors existingReport.task). */
+export interface ReportableTask {
+  id: string;
+  title: string;
+  deadline?: string | null;
+  project?: { name?: string | null; location?: string | null; sector_pack?: string | null } | null;
+}
+
 interface TaskReportDialogProps {
-  task: any;
+  task: ReportableTask | null;
   existingReport?: TaskReport | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -589,10 +597,10 @@ const TaskReportDialog = ({
         title: "Position sur site certifiée",
         description: `${pos.latitude}, ${pos.longitude} (±${pos.accuracy} m)`,
       });
-    } catch (err: any) {
+    } catch (err) {
       toast({
         title: "Localisation indisponible",
-        description: err?.message || "Impossible de récupérer les coordonnées GPS.",
+        description: errorMessage(err, "Impossible de récupérer les coordonnées GPS."),
         variant: "destructive",
       });
     } finally {
@@ -657,10 +665,10 @@ const TaskReportDialog = ({
       });
       onOfflineSaved?.();
       onOpenChange(false);
-    } catch (err: any) {
+    } catch (err) {
       toast({
         title: "Erreur sauvegarde hors-ligne",
-        description: err?.message || "Impossible de sauvegarder localement.",
+        description: errorMessage(err, "Impossible de sauvegarder localement."),
         variant: "destructive",
       });
     } finally {
@@ -821,15 +829,18 @@ const TaskReportDialog = ({
       }
       onOfflineSaved?.();
       onOpenChange(false);
-    } catch (err: any) {
+    } catch (err) {
       console.error("Erreur soumission rapport:", err);
-      if (typeof err?.code === "string" && err.code.length > 0) {
+      const code = errorCode(err);
+      if (code) {
         // Refus de la base (PV scellé, droits, format, quota) : ce n'est pas un problème de réseau,
         // garder le brouillon hors ligne ne servirait à rien.
         toast({
           title: "Modification refusée",
           description:
-            err.code === "42501" || err.code === "22007" ? err.message : describeDbError(err),
+            code === "42501" || code === "22007"
+              ? errorMessage(err, "Action refusée.")
+              : describeDbError(err),
           variant: "destructive",
         });
         return;

@@ -5,7 +5,7 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist"] },
+  { ignores: ["dist", "coverage", "playwright-report", "test-results"] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ["**/*.{ts,tsx}"],
@@ -24,6 +24,14 @@ export default tseslint.config(
         { allowConstantExport: true },
       ],
       "@typescript-eslint/no-unused-vars": "off",
+    },
+  },
+  {
+    // Composants shadcn générés et fournisseurs de contexte : ils exportent aussi des variantes
+    // ou des hooks ; seul le rechargement à chaud en développement est concerné.
+    files: ["src/components/ui/**/*.{ts,tsx}", "src/contexts/**/*.tsx"],
+    rules: {
+      "react-refresh/only-export-components": "off",
     },
   }
 );

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import type { TablesInsert } from '@/integrations/supabase/types';
 import { reportDbError } from '@/lib/dbErrors';
 import { useAuth } from '@/contexts/AuthContext';
 import { notifyStatsChanged } from '@/hooks/useAdminStats';
@@ -113,7 +114,7 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
 
     try {
       const packId = normalizeSectorPackId(projectData.sector_pack);
-      const newProject: any = {
+      const newProject: TablesInsert<'projects'> = {
         name: projectData.name.trim(),
         description: projectData.description.trim(),
         deadline: projectData.deadline,

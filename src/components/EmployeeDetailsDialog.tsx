@@ -13,10 +13,11 @@ import { Button } from "@/components/ui/button";
 import { Mail, Calendar, CheckSquare, User, FolderOpen, Timer } from "lucide-react";
 import { useEmployeeStats } from "@/hooks/useEmployeeStats";
 import ProjectListDialog from "./ProjectListDialog";
+import type { User as AppUserType } from "@/contexts/AuthContext";
 import TaskListDialog from "./TaskListDialog";
 
 interface EmployeeDetailsDialogProps {
-  employee: any;
+  employee: AppUserType | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }

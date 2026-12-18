@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Clock, Calendar, CheckCircle, XCircle, MessageSquare, ArrowUpRight } from "lucide-react";
-import { useExtensionRequests } from "@/hooks/useExtensionRequests";
+import { useExtensionRequests, type ExtensionRequest } from "@/hooks/useExtensionRequests";
 import { toast } from "@/hooks/use-toast";
 
 interface ExtensionRequestsManagerProps {
@@ -23,7 +23,7 @@ interface ExtensionRequestsManagerProps {
 const ExtensionRequestsManager = ({ onUpdated }: ExtensionRequestsManagerProps) => {
   const navigate = useNavigate();
   const { requests, updateExtensionRequest } = useExtensionRequests();
-  const [selectedRequest, setSelectedRequest] = useState<any>(null);
+  const [selectedRequest, setSelectedRequest] = useState<ExtensionRequest | null>(null);
   const [isResponseDialogOpen, setIsResponseDialogOpen] = useState(false);
   const [adminResponse, setAdminResponse] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -54,7 +54,7 @@ const ExtensionRequestsManager = ({ onUpdated }: ExtensionRequestsManagerProps) 
     }
   };
 
-  const handleReject = (request: any) => {
+  const handleReject = (request: ExtensionRequest) => {
     setSelectedRequest(request);
     setAdminResponse("");
     setIsResponseDialogOpen(true);
@@ -70,6 +70,7 @@ const ExtensionRequestsManager = ({ onUpdated }: ExtensionRequestsManagerProps) 
       return;
     }
 
+    if (!selectedRequest) return;
     setIsSubmitting(true);
     try {
       const success = await updateExtensionRequest(selectedRequest.id, "Rejetée", adminResponse);
@@ -107,7 +108,7 @@ const ExtensionRequestsManager = ({ onUpdated }: ExtensionRequestsManagerProps) 
     }
   };
 
-  const formatEmployee = (req: any) => {
+  const formatEmployee = (req: ExtensionRequest) => {
     if (req?.employee?.first_name && req?.employee?.last_name) {
       return `${req.employee.first_name} ${req.employee.last_name}`;
     }
@@ -273,7 +274,7 @@ const ExtensionRequestsManager = ({ onUpdated }: ExtensionRequestsManagerProps) 
                 <strong>Tâche :</strong> {selectedRequest?.task?.title}
               </div>
               <div className="mt-1">
-                <strong>Collaborateur :</strong> {formatEmployee(selectedRequest)}
+                <strong>Collaborateur :</strong> {selectedRequest ? formatEmployee(selectedRequest) : "Collaborateur"}
               </div>
             </div>
             <Textarea

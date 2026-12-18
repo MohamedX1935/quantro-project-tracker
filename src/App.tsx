@@ -5,9 +5,13 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { OrganizationProvider } from "@/contexts/OrganizationContext";
 import { ProjectProvider } from "@/contexts/ProjectContext";
-import Index from "./pages/Index";
-import ProjectDetails from "./pages/ProjectDetails";
-import NotFound from "./pages/NotFound";
+import { lazy, Suspense } from "react";
+import { SectionFallback } from "./components/SectionFallback";
+
+// Pages chargées à la demande (l'écran de connexion reste dans le paquet initial)
+const Index = lazy(() => import("./pages/Index"));
+const ProjectDetails = lazy(() => import("./pages/ProjectDetails"));
+const NotFound = lazy(() => import("./pages/NotFound"));
 import LoginPage from "./components/LoginPage";
 import { ForcePasswordChange } from "./components/ForcePasswordChange";
 
@@ -30,11 +34,13 @@ const AppContent = () => {
     <OrganizationProvider>
       <ProjectProvider>
         <BrowserRouter>
-          <Routes>
-            <Route path="/" element={<Index />} />
-            <Route path="/project/:projectId" element={<ProjectDetails />} />
-            <Route path="*" element={<NotFound />} />
-          </Routes>
+          <Suspense fallback={<SectionFallback />}>
+            <Routes>
+              <Route path="/" element={<Index />} />
+              <Route path="/project/:projectId" element={<ProjectDetails />} />
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </Suspense>
         </BrowserRouter>
       </ProjectProvider>
     </OrganizationProvider>

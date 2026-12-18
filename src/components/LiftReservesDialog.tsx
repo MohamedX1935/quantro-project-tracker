@@ -1,3 +1,4 @@
+import { errorMessage } from "@/lib/dbErrors";
 import { reportFileProblem } from "@/lib/validators";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -68,10 +69,10 @@ const LiftReservesDialog = ({
         });
         onOpenChange(false);
       }
-    } catch (err: any) {
+    } catch (err) {
       toast({
         title: "Erreur",
-        description: err?.message || "Impossible d'enregistrer la levée de réserves.",
+        description: errorMessage(err, "Impossible d'enregistrer la levée de réserves."),
         variant: "destructive",
       });
     } finally {

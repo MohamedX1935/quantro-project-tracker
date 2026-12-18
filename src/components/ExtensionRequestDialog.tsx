@@ -19,11 +19,16 @@ import {
 } from "@/components/ui/select";
 import { Clock, Calendar } from "lucide-react";
 
+export interface ExtensionRequestFormData {
+  extension: string;
+  reason: string;
+}
+
 interface ExtensionRequestDialogProps {
-  task: any;
+  task: { title: string; deadline?: string | null } | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (data: any) => void;
+  onSubmit: (data: ExtensionRequestFormData) => void | Promise<void>;
 }
 
 const ExtensionRequestDialog = ({

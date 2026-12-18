@@ -38,6 +38,16 @@ import { useAuth, type User } from "@/contexts/AuthContext";
 import { toast } from "@/hooks/use-toast";
 import ConfirmDialog from "@/components/ConfirmDialog";
 
+type CsvUserRecord = {
+  username: string;
+  role: string;
+  password?: string;
+  firstName?: string;
+  lastName?: string;
+  email?: string;
+  specialty?: string;
+};
+
 const UserManagement = () => {
   const { user: currentUser, users, createUserDetailed, deleteUser, resetUserPassword } = useAuth();
   // Mots de passe temporaires générés par le serveur : affichés une seule fois, jamais stockés.
@@ -196,7 +206,7 @@ const UserManagement = () => {
     }
   };
 
-  const parseCSVFile = (file: File): Promise<any[]> => {
+  const parseCSVFile = (file: File): Promise<CsvUserRecord[]> => {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = (e) => {
@@ -212,18 +222,18 @@ const UserManagement = () => {
             return;
           }
 
-          const parsed = [];
+          const parsed: CsvUserRecord[] = [];
           for (let i = 1; i < lines.length; i++) {
             const values = lines[i].split(",").map((v) => v.trim());
             if (values.length !== headers.length) continue;
 
-            const record: any = {};
+            const record: Record<string, string> = {};
             headers.forEach((header, index) => {
               record[header] = values[index];
             });
 
             if (record.username && record.role) {
-              parsed.push(record);
+              parsed.push(record as CsvUserRecord);
             }
           }
 
@@ -333,7 +343,7 @@ const UserManagement = () => {
             />
           </div>
 
-          <Select value={roleFilter} onValueChange={(v) => setRoleFilter(v as any)}>
+          <Select value={roleFilter} onValueChange={(v) => setRoleFilter(v as typeof roleFilter)}>
             <SelectTrigger className="h-10 w-full rounded-[5px] border-[#D6D1C7] bg-white text-xs sm:w-44">
               <SelectValue placeholder="Tous les rôles" />
             </SelectTrigger>

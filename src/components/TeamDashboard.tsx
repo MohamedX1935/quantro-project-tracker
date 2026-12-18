@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -88,15 +88,18 @@ const TeamDashboard = () => {
     [users]
   );
 
-  const getEmpAvailability = (empId: string) =>
-    availabilityMap[empId] ?? {
-      employeeId: empId,
-      availability: "available" as AvailabilityLevel,
-      activeProjects: [],
-      activeTasksCount: 0,
-      completedTasksCount: 0,
-      nextDeadline: null,
-    };
+  const getEmpAvailability = useCallback(
+    (empId: string) =>
+      availabilityMap[empId] ?? {
+        employeeId: empId,
+        availability: "available" as AvailabilityLevel,
+        activeProjects: [],
+        activeTasksCount: 0,
+        completedTasksCount: 0,
+        nextDeadline: null,
+      },
+    [availabilityMap]
+  );
 
   const activeEmployeesCount = useMemo(
     () =>
@@ -104,7 +107,7 @@ const TeamDashboard = () => {
         const info = getEmpAvailability(e.id);
         return info.activeProjects.length > 0 || info.activeTasksCount > 0;
       }).length,
-    [employees, availabilityMap]
+    [employees, getEmpAvailability]
   );
 
   // Répartition des spécialités avec compteurs
@@ -124,7 +127,7 @@ const TeamDashboard = () => {
       if (b[0] === UNASSIGNED_SPECIALTY) return -1;
       return a[0].localeCompare(b[0], "fr");
     });
-  }, [employees, availabilityMap]);
+  }, [employees, getEmpAvailability]);
 
   const filteredEmployees = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -144,7 +147,7 @@ const TeamDashboard = () => {
         (employee.email && employee.email.toLowerCase().includes(q))
       );
     });
-  }, [employees, searchTerm, selectedSpecialty, selectedAvailability, availabilityMap]);
+  }, [employees, searchTerm, selectedSpecialty, selectedAvailability, getEmpAvailability]);
 
   const groupedEmployees = useMemo(() => {
     const map = new Map<string, User[]>();
