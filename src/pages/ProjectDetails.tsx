@@ -585,7 +585,7 @@ const ProjectDetails = () => {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F6F4EF]">
         <div className="font-mono text-xs uppercase tracking-[0.14em] text-[#6E6963]">
-          Chargement du projet...
+          Chargement du projet…
         </div>
       </div>
     );
@@ -661,7 +661,7 @@ const ProjectDetails = () => {
                 {isSaving ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>Enregistrement...</span>
+                    <span>Enregistrement…</span>
                   </>
                 ) : (
                   <>
@@ -688,13 +688,13 @@ const ProjectDetails = () => {
         )}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
           <TabsList className="inline-flex h-10 rounded-[5px] border border-[#DDD8CE] bg-[#EFECE6] p-1">
-            <TabsTrigger value="overview" className="rounded-[4px] text-xs font-medium data-[state=active]:bg-white data-[state=active]:text-[#181715] data-[state=active]:shadow-none">
+            <TabsTrigger value="overview" className="rounded-[4px] text-xs font-medium data-[state=active]:text-[#181715]">
               Vue d’ensemble
             </TabsTrigger>
-            <TabsTrigger value="team" className="rounded-[4px] text-xs font-medium data-[state=active]:bg-white data-[state=active]:text-[#181715] data-[state=active]:shadow-none">
+            <TabsTrigger value="team" className="rounded-[4px] text-xs font-medium data-[state=active]:text-[#181715]">
               Équipe ({assignedEmployees.length})
             </TabsTrigger>
-            <TabsTrigger value="tasks" className="rounded-[4px] text-xs font-medium data-[state=active]:bg-white data-[state=active]:text-[#181715] data-[state=active]:shadow-none">
+            <TabsTrigger value="tasks" className="rounded-[4px] text-xs font-medium data-[state=active]:text-[#181715]">
               Tâches ({projectTasks.length})
             </TabsTrigger>
           </TabsList>
@@ -1113,7 +1113,7 @@ const ProjectDetails = () => {
                   disabled={isSaving}
                   className="rounded-[5px] bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]"
                 >
-                  {isSaving ? "Création..." : "Créer la tâche"}
+                  {isSaving ? "Création…" : "Créer la tâche"}
                 </Button>
               </div>
             </form>
@@ -1232,7 +1232,7 @@ const ProjectDetails = () => {
                   disabled={isSaving}
                   className="rounded-[5px] bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]"
                 >
-                  {isSaving ? "Mise à jour..." : "Enregistrer"}
+                  {isSaving ? "Mise à jour…" : "Enregistrer"}
                 </Button>
               </div>
             </form>
@@ -1342,7 +1342,7 @@ const ProjectDetails = () => {
                   <input
                     value={editForm.client_ice}
                     onChange={(e) => setEditForm((prev) => ({ ...prev, client_ice: e.target.value }))}
-                    placeholder="0015..."
+                    placeholder="0015…"
                     className="w-full rounded-[4px] border border-[#D6D1C7] bg-white px-2.5 py-1.5 font-mono text-xs text-[#181715]"
                   />
                 </div>
@@ -1361,7 +1361,7 @@ const ProjectDetails = () => {
                   disabled={isSaving}
                   className="rounded-[5px] bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]"
                 >
-                  {isSaving ? "Mise à jour..." : "Enregistrer les modifications"}
+                  {isSaving ? "Mise à jour…" : "Enregistrer les modifications"}
                 </Button>
               </div>
             </form>

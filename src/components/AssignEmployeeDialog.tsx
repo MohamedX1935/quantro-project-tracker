@@ -213,7 +213,7 @@ const AssignEmployeeDialog = ({
             className="rounded-[5px] bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]"
           >
             {isAssigning && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
-            {isAssigning ? "Assignation..." : "Assigner au projet"}
+            {isAssigning ? "Assignation…" : "Assigner au projet"}
           </Button>
         </DialogFooter>
       </DialogContent>

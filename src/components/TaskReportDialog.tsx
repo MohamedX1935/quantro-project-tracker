@@ -1112,7 +1112,7 @@ const TaskReportDialog = ({
                     id="location"
                     value={location}
                     onChange={(e) => setLocation(e.target.value)}
-                    placeholder="Bureau, site client, chantier..."
+                    placeholder="Bureau, site client, chantier…"
                     className="rounded-[5px] border-[#D6D1C7] pl-9 text-sm"
                   />
                 </div>
@@ -1195,7 +1195,7 @@ const TaskReportDialog = ({
                   id="summary"
                   value={summary}
                   onChange={(e) => setSummary(e.target.value)}
-                  placeholder="Décrivez précisément les opérations effectuées ou touchez les puces ci-dessus..."
+                  placeholder="Décrivez précisément les opérations effectuées ou touchez les puces ci-dessus…"
                   rows={4}
                   className="rounded-[5px] border-[#D6D1C7] text-sm"
                 />
@@ -1310,7 +1310,7 @@ const TaskReportDialog = ({
                     id="difficulties"
                     value={difficulties}
                     onChange={(e) => setDifficulties(e.target.value)}
-                    placeholder="Contraintes techniques, réserves mineures à lever..."
+                    placeholder="Contraintes techniques, réserves mineures à lever…"
                     rows={2}
                     className="rounded-[5px] border-[#D6D1C7] text-sm"
                   />
@@ -1323,7 +1323,7 @@ const TaskReportDialog = ({
                     id="solutions"
                     value={solutions}
                     onChange={(e) => setSolutions(e.target.value)}
-                    placeholder="Mesures correctives mises en œuvre..."
+                    placeholder="Mesures correctives mises en œuvre…"
                     rows={2}
                     className="rounded-[5px] border-[#D6D1C7] text-sm"
                   />
@@ -1338,7 +1338,7 @@ const TaskReportDialog = ({
                   id="recommendations"
                   value={recommendations}
                   onChange={(e) => setRecommendations(e.target.value)}
-                  placeholder="Points de suivi pour la maintenance ou les prochaines étapes..."
+                  placeholder="Points de suivi pour la maintenance ou les prochaines étapes…"
                   rows={2}
                   className="rounded-[5px] border-[#D6D1C7] text-sm"
                 />
@@ -1377,7 +1377,7 @@ const TaskReportDialog = ({
                         addCustomCheckItem();
                       }
                     }}
-                    placeholder="Ajouter un point de contrôle personnalisé..."
+                    placeholder="Ajouter un point de contrôle personnalisé…"
                     className="h-8 rounded-[4px] border-[#D6D1C7] bg-white text-xs"
                   />
                   <Button
@@ -1756,7 +1756,7 @@ const TaskReportDialog = ({
                 {isSubmitting ? (
                   <>
                     <span className="mr-2 inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-                    Enregistrement...
+                    Enregistrement…
                   </>
                 ) : (
                   <>

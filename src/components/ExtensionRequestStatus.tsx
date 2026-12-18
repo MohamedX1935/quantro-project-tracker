@@ -2,6 +2,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Clock, CheckCircle, XCircle, MessageSquare } from "lucide-react";
 import { useExtensionRequests } from "@/hooks/useExtensionRequests";
+import { LoadingSkeleton } from "@/components/LoadingSkeleton";
 
 const ExtensionRequestStatus = () => {
   const { requests, isLoading } = useExtensionRequests();
@@ -32,9 +33,7 @@ const ExtensionRequestStatus = () => {
 
   if (isLoading) {
     return (
-      <div className="flex justify-center py-12 font-mono text-xs uppercase tracking-[0.14em] text-[#6E6963]">
-        Chargement des demandes...
-      </div>
+      <LoadingSkeleton label="Chargement des demandes…" count={2} />
     );
   }
 

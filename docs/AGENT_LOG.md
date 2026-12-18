@@ -5,6 +5,16 @@ Chronological trace of all engineering sessions, deployments, migrations, and ha
 
 ---
 
+## 2026-12-18 — Interface moins « générée par IA » (micro-interactions, squelettes, contact client)
+- **Scope**: Application de 3 reels Instagram et d'un diaporama envoyés par le propriétaire : onglets à indicateur glissant, interrupteur « squash & stretch », menus qui s'ouvrent depuis leur déclencheur (`transform-origin` Radix), squelettes de chargement à reflet (avec délai anti-clignotement), bouton qui se transforme (envoi → chargement → validé), « maintenir pour supprimer » sur les suppressions irréversibles (compte, projet, tâche), retour tactile `active:scale` sur les boutons, `prefers-reduced-motion` respecté, ellipse typographique « … » dans les libellés. Page de réception client : boutons « Appeler » et « WhatsApp » (`tel:` / `wa.me`, gratuits) fixés en bas sur mobile.
+- **Key files**: `src/index.css`, `src/components/ui/{tabs,switch,skeleton,button,dropdown-menu,popover,select,hover-card,context-menu,tooltip}.tsx`, `src/components/{LoadingSkeleton,MorphButton,HoldToConfirmButton,ConfirmDialog}.tsx`, `src/pages/ReceptionPage.tsx`, `src/lib/reception.ts` (`buildContactLinks`).
+- **DB migration (NON appliquée en production)**: `20261218000800_reception_contact_phone.sql` (ajoute `organization.phone` au JSON de `get_reception`, sans `DROP`). Tant qu'elle n'est pas appliquée, la page de réception reste identique (boutons masqués).
+- **Edge Functions**: aucune.
+- **Checks**: `npm run lint` (0), `npm run typecheck` (0), `npm test` (43/43), `npm run build`, `npm run test:e2e` (24/24).
+- **Next step**: appliquer la migration ; une future page vitrine pourra reprendre la tier list « ce qui fait appeler » (prix « à partir de », avis clients, pas de pop-up ni de chatbot).
+
+---
+
 ## 2026-12-18 — Lot 9 : hors ligne complet (PowerSync auto-hébergé, licence 14 jours)
 - **Scope**: Synchronisation hors ligne par abonnement (option `organizations.offline_enabled`, activée par le root), PowerSync Open Edition auto-hébergé sur VM gratuite, tâches terrain lisibles et modifiables sans réseau, démarrage de l'app sans réseau, licence hors ligne de 14 jours, effacement des données à la déconnexion / suspension.
 - **Key files**: `supabase/migrations/20261218000700_offline_sync.sql`, `supabase/tests/80_offline_sync.sql`, `powersync/` (service, flux, docker-compose, Caddy), `src/lib/offline/*`, `src/hooks/useEmployeeTasks.ts`, `src/hooks/useSupabaseAuth.ts`, `src/hooks/useSafeLogout.tsx`, `src/components/OfflineSyncBadge.tsx`, `src/components/OrganizationsManager.tsx`, `public/sw.js`, `vite.config.ts`, `vercel.json` (`'wasm-unsafe-eval'`), `scripts/validate-sync-config.mjs`, `scripts/powersync-test.sh`, `scripts/powersync-assert.mjs`, `scripts/offline-e2e.mjs`, `docs/HORS_LIGNE_POWERSYNC.md`.

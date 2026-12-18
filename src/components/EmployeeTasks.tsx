@@ -17,6 +17,7 @@ import TaskReportDialog from "./TaskReportDialog";
 import ExtensionRequestDialog, { type ExtensionRequestFormData } from "./ExtensionRequestDialog";
 import ExtensionRequestStatus from "./ExtensionRequestStatus";
 import TaskReportsViewer from "./TaskReportsViewer";
+import { LoadingSkeleton } from "@/components/LoadingSkeleton";
 
 interface EmployeeTasksProps {
   controlledTab?: "tasks" | "extensions" | "reports";
@@ -170,9 +171,7 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
 
   if (isLoading) {
     return (
-      <div className="flex justify-center py-12 font-mono text-xs uppercase tracking-[0.14em] text-[#6E6963]">
-        Chargement des tâches...
-      </div>
+      <LoadingSkeleton label="Chargement des tâches…" />
     );
   }
 
@@ -184,7 +183,7 @@ const EmployeeTasks = ({ controlledTab, onTabChange }: EmployeeTasksProps = {}) 
             <div className="relative w-full max-w-md">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8E8982]" />
               <Input
-                placeholder="Filtrer par titre, description ou projet..."
+                placeholder="Filtrer par titre, description ou projet…"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="h-10 rounded-[5px] border-[#D6D1C7] bg-white pl-10 text-sm text-[#181715] placeholder:text-[#9A948C]"
