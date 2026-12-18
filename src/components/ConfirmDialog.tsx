@@ -11,6 +11,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
+import { HoldToConfirmButton } from "@/components/HoldToConfirmButton";
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -23,6 +24,8 @@ interface ConfirmDialogProps {
   isLoading?: boolean;
   onConfirm: () => void | Promise<void>;
   children?: React.ReactNode;
+  /** Suppressions irréversibles : il faut maintenir le bouton appuyé pour confirmer. */
+  holdToConfirm?: boolean;
 }
 
 export const ConfirmDialog = ({
@@ -36,6 +39,7 @@ export const ConfirmDialog = ({
   isLoading = false,
   onConfirm,
   children,
+  holdToConfirm = false,
 }: ConfirmDialogProps) => {
   const confirmClasses =
     variant === "destructive"
@@ -56,13 +60,16 @@ export const ConfirmDialog = ({
           </AlertDialogDescription>
         </AlertDialogHeader>
         {children}
-        <AlertDialogFooter className="mt-2 border-t border-[#EFECE6] pt-4">
+        <AlertDialogFooter className="mt-2 border-t border-[#EFECE6] pt-4 sm:items-start">
           <AlertDialogCancel
             disabled={isLoading}
             className="rounded-[5px] border-[#D6D1C7] bg-white text-xs font-medium text-[#181715] hover:bg-[#EFECE6]"
           >
             {cancelLabel}
           </AlertDialogCancel>
+          {holdToConfirm ? (
+            <HoldToConfirmButton label={confirmLabel} onConfirm={onConfirm} isLoading={isLoading} />
+          ) : (
           <AlertDialogAction
             disabled={isLoading}
             onClick={(e) => {
@@ -74,6 +81,7 @@ export const ConfirmDialog = ({
             {isLoading && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
             {confirmLabel}
           </AlertDialogAction>
+          )}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

@@ -97,3 +97,85 @@
     background-size: 32px 32px;
   }
 }
+
+/* ------------------------------------------------------------------
+   Micro-interactions « faites à la main » (moins génériques qu'un
+   rendu IA brut) : courbes d'easing communes, retour tactile,
+   squelettes animés et respect de prefers-reduced-motion.
+   ------------------------------------------------------------------ */
+@layer base {
+  :root {
+    /* Sortie rapide puis amortie : ce que l'œil lit comme « physique » */
+    --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+    /* Léger dépassement, pour les éléments qui « se posent » */
+    --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+  }
+
+  html {
+    -webkit-tap-highlight-color: rgba(200, 75, 49, 0.12);
+  }
+
+  @media (pointer: fine) {
+    html {
+      overscroll-behavior: none;
+    }
+  }
+
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="switch"],
+  a {
+    touch-action: manipulation;
+  }
+}
+
+@layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Reflet qui balaie le squelette au lieu d'un clignotement uniforme */
+  .skeleton-shimmer {
+    position: relative;
+    overflow: hidden;
+    background-color: #ECE8E1;
+  }
+  .skeleton-shimmer::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+    animation: skeleton-sweep 1.4s var(--ease-out-quart) infinite;
+  }
+}
+
+@keyframes skeleton-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes check-draw {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .skeleton-shimmer::after {
+    display: none;
+  }
+}

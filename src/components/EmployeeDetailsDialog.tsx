@@ -226,7 +226,7 @@ const EmployeeDetailsDialog = ({ employee, open, onOpenChange }: EmployeeDetails
             </CardHeader>
             <CardContent className="pt-3.5">
               {isLoading ? (
-                <div className="py-4 text-center font-mono text-xs text-[#6E6963]">Chargement...</div>
+                <div className="py-4 text-center font-mono text-xs text-[#6E6963]">Chargement…</div>
               ) : stats.assignedProjects.length > 0 ? (
                 <div className="space-y-2">
                   {stats.assignedProjects.slice(0, 4).map((project) => (

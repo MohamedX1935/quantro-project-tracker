@@ -125,7 +125,7 @@ const LiftReservesDialog = ({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               rows={4}
-              placeholder="Décrivez les corrections effectuées, pièces remplacées et essais de conformité validés..."
+              placeholder="Décrivez les corrections effectuées, pièces remplacées et essais de conformité validés…"
               className="rounded-[5px] border-[#D6D1C7] text-sm"
             />
           </div>

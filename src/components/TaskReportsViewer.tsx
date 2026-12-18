@@ -82,6 +82,7 @@ import {
   isReportSealed,
 } from "@/lib/probativeUtils";
 import { cn } from "@/lib/utils";
+import { LoadingSkeleton } from "@/components/LoadingSkeleton";
 
 const formatPerson = (
   p?: { first_name: string | null; last_name: string | null; username: string } | null
@@ -521,9 +522,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
 
   if (isLoading) {
     return (
-      <div className="flex justify-center py-12 font-mono text-xs uppercase tracking-[0.14em] text-[#6E6963]">
-        Chargement des rapports...
-      </div>
+      <LoadingSkeleton label="Chargement des rapports…" />
     );
   }
 
@@ -645,7 +644,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
             <Input
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Rechercher par réf. (QTR-...), client, N° BC, signataire..."
+              placeholder="Rechercher par réf. (QTR-…), client, N° BC, signataire…"
               className="h-9 rounded-[5px] border-[#D6D1C7] pl-9 text-xs"
             />
           </div>
@@ -1840,7 +1839,7 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                           <Textarea
                             value={revisionComment}
                             onChange={(e) => setRevisionComment(e.target.value)}
-                            placeholder="Précisez les éléments ou preuves manquantes à compléter..."
+                            placeholder="Précisez les éléments ou preuves manquantes à compléter…"
                             rows={2}
                             className="rounded-[5px] border-[#D6D1C7] bg-white text-xs"
                           />

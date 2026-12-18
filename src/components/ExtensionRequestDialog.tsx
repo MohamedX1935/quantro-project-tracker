@@ -97,7 +97,7 @@ const ExtensionRequestDialog = ({
             <Textarea
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="Expliquez la contrainte rencontrée et l'impact sur le planning..."
+              placeholder="Expliquez la contrainte rencontrée et l'impact sur le planning…"
               rows={4}
               className="rounded-[5px] border-[#D6D1C7]"
             />
@@ -127,7 +127,7 @@ const ExtensionRequestDialog = ({
             disabled={!extension || !reason.trim() || isSubmitting}
             className="rounded-[5px] bg-[#181715] text-xs font-medium text-[#F6F4EF] hover:bg-[#C84B31]"
           >
-            {isSubmitting ? "Envoi..." : "Envoyer la demande"}
+            {isSubmitting ? "Envoi…" : "Envoyer la demande"}
           </Button>
         </DialogFooter>
       </DialogContent>

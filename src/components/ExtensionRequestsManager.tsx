@@ -278,7 +278,7 @@ const ExtensionRequestsManager = ({ onUpdated }: ExtensionRequestsManagerProps) 
               </div>
             </div>
             <Textarea
-              placeholder="Indiquez le motif du refus ou proposez une organisation alternative..."
+              placeholder="Indiquez le motif du refus ou proposez une organisation alternative…"
               value={adminResponse}
               onChange={(e) => setAdminResponse(e.target.value)}
               rows={4}

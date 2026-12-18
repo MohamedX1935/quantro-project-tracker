@@ -32,6 +32,7 @@ import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { notifyStatsChanged } from "@/hooks/useAdminStats";
 import { normalizeSectorPackId, SECTOR_PACKS } from "@/lib/sectorPacks";
+import { LoadingSkeleton } from "@/components/LoadingSkeleton";
 
 interface ProjectMetrics {
   totalTasks: number;
@@ -210,9 +211,7 @@ const ProjectsOverview = () => {
 
   if (isLoading && projects.length === 0) {
     return (
-      <div className="flex items-center justify-center py-12 font-mono text-xs uppercase tracking-[0.14em] text-[#6E6963]">
-        Chargement des projets...
-      </div>
+      <LoadingSkeleton label="Chargement des projets…" variant="cards" />
     );
   }
 
@@ -264,7 +263,7 @@ const ProjectsOverview = () => {
           <div className="relative lg:col-span-2">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8E8982]" />
             <Input
-              placeholder="Rechercher un projet, site, responsable..."
+              placeholder="Rechercher un projet, site, responsable…"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="h-9 rounded-[5px] border-[#D6D1C7] pl-9 text-xs text-[#181715] placeholder:text-[#9A948C]"
@@ -504,6 +503,7 @@ const ProjectsOverview = () => {
         }
         confirmLabel="Supprimer le projet"
         variant="destructive"
+        holdToConfirm
         isLoading={isDeleting}
         onConfirm={handleConfirmDelete}
       />

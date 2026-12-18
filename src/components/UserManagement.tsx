@@ -338,7 +338,7 @@ const UserManagement = () => {
             <Input
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Rechercher par nom, identifiant, email, spécialité..."
+              placeholder="Rechercher par nom, identifiant, email, spécialité…"
               className="h-10 rounded-[5px] border-[#D6D1C7] bg-white pl-10 text-sm text-[#181715]"
             />
           </div>
@@ -429,7 +429,7 @@ const UserManagement = () => {
                   disabled={isImporting}
                   className="rounded-[5px] bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]"
                 >
-                  {isImporting ? "Import en cours..." : "Lancer l’import"}
+                  {isImporting ? "Import en cours…" : "Lancer l’import"}
                 </Button>
               </DialogFooter>
             </DialogContent>
@@ -554,7 +554,7 @@ const UserManagement = () => {
                       list="quantro-specialties"
                       value={newUser.specialty}
                       onChange={(e) => setNewUser((prev) => ({ ...prev, specialty: e.target.value }))}
-                      placeholder="Ex. Réseau & Infrastructure, Énergie & Audit..."
+                      placeholder="Ex. Réseau & Infrastructure, Énergie & Audit…"
                       className="rounded-[5px] border-[#D6D1C7]"
                     />
                     <datalist id="quantro-specialties">
@@ -586,7 +586,7 @@ const UserManagement = () => {
                   disabled={isCreating}
                   className="rounded-[5px] bg-[#181715] text-[#F6F4EF] hover:bg-[#C84B31]"
                 >
-                  {isCreating ? "Création..." : "Créer l’utilisateur"}
+                  {isCreating ? "Création…" : "Créer l’utilisateur"}
                 </Button>
               </DialogFooter>
             </DialogContent>
@@ -710,6 +710,7 @@ const UserManagement = () => {
         }
         confirmLabel="Supprimer le compte"
         variant="destructive"
+        holdToConfirm
         isLoading={isDeletingUser}
         onConfirm={handleConfirmDeleteUser}
       >

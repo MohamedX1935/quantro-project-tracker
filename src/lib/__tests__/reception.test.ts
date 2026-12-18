@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildReceptionUrl, decisionNeedsComment, isReserveSettled, reserveStatus } from '@/lib/reception';
+import { buildContactLinks, buildReceptionUrl, decisionNeedsComment, isReserveSettled, reserveStatus } from '@/lib/reception';
 
 const lifted = { delivery_status: 'avec_reserves', reserve_lifted_at: '2026-12-10T10:00:00Z' };
 
@@ -39,5 +39,27 @@ describe('reserveStatus', () => {
     expect(buildReceptionUrl('ab'.repeat(32), 'https://app.quantro.ma')).toBe(
       `https://app.quantro.ma/reception/${'ab'.repeat(32)}`
     );
+  });
+});
+
+describe('buildContactLinks', () => {
+  it('normalise un numéro marocain local', () => {
+    const links = buildContactLinks('06 12 34 56 78', 'PV-2026-0001');
+    expect(links?.tel).toBe('tel:+212612345678');
+    expect(links?.whatsapp).toBe(
+      'https://wa.me/212612345678?text=' +
+        encodeURIComponent('Bonjour, je vous contacte au sujet du document PV-2026-0001.')
+    );
+  });
+
+  it('accepte les formats internationaux', () => {
+    expect(buildContactLinks('+212 5 22 00 00 00')?.tel).toBe('tel:+212522000000');
+    expect(buildContactLinks('00212612345678')?.tel).toBe('tel:+212612345678');
+  });
+
+  it('ignore un numéro absent ou incomplet', () => {
+    expect(buildContactLinks(null)).toBeNull();
+    expect(buildContactLinks('')).toBeNull();
+    expect(buildContactLinks('1234')).toBeNull();
   });
 });

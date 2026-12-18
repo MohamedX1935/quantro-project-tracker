@@ -86,3 +86,25 @@ export const publicAppOrigin = (): string =>
 export function buildReceptionUrl(token: string, origin = publicAppOrigin()): string {
   return `${origin}/reception/${token}`;
 }
+
+/**
+ * Liens « Appeler » et « WhatsApp » vers l'entreprise depuis la page de réception.
+ * Numéros marocains acceptés sous les formes 06…, 05…, +212…, 00212….
+ * Renvoie null si le numéro est absent ou inexploitable.
+ */
+export function buildContactLinks(
+  phone: string | null | undefined,
+  reference?: string | null
+): { tel: string; whatsapp: string; display: string } | null {
+  const raw = (phone || '').trim();
+  let digits = raw.replace(/[^\d]/g, '');
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  else if (digits.startsWith('0') && digits.length === 10) digits = `212${digits.slice(1)}`;
+  if (digits.length < 9 || digits.length > 15) return null;
+  const text = reference ? `Bonjour, je vous contacte au sujet du document ${reference}.` : 'Bonjour,';
+  return {
+    tel: `tel:+${digits}`,
+    whatsapp: `https://wa.me/${digits}?text=${encodeURIComponent(text)}`,
+    display: raw,
+  };
+}

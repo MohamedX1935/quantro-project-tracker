@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
-import { Button } from '@/components/ui/button';
+import { MorphButton } from '@/components/MorphButton';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -9,6 +9,7 @@ import { QuantroBrand } from '@/components/QuantroMark';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { describeDbError } from '@/lib/dbErrors';
 import {
+  buildContactLinks,
   DECISION_LABELS,
   DECISIONS_BY_PURPOSE,
   decisionNeedsComment,
@@ -16,13 +17,14 @@ import {
   type ReceptionPurpose,
 } from '@/lib/reception';
 import { LegalLinks } from '@/pages/legal/LegalLinks';
+import { MessageCircle, Phone } from 'lucide-react';
 
 interface ReceptionData {
   purpose: ReceptionPurpose;
   expires_at: string;
   already_answered: boolean;
   answer: { decision: ReceptionDecision; signer_name: string; received_at: string } | null;
-  organization: { name: string | null; legal_name: string | null; brand_color: string | null } | null;
+  organization: { name: string | null; legal_name: string | null; brand_color: string | null; phone?: string | null } | null;
   project: { name: string; client_name: string | null; location: string | null; po_number: string | null };
   task_title: string;
   report: {
@@ -63,6 +65,7 @@ const ReceptionPage = () => {
   const [consent, setConsent] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [justSent, setJustSent] = useState(false);
   const [done, setDone] = useState<{ received_at: string; decision: ReceptionDecision } | null>(null);
 
   useEffect(() => {
@@ -110,22 +113,36 @@ const ReceptionPage = () => {
       return;
     }
     const r = result as unknown as { received_at: string };
-    setDone({ received_at: r.received_at, decision });
+    // Le bouton affiche « Réponse envoyée » un instant avant l'accusé de réception
+    setJustSent(true);
+    window.setTimeout(() => setDone({ received_at: r.received_at, decision }), 650);
   };
 
   const brand = data?.organization?.brand_color || '#C84B31';
   const r = data?.report;
+  const contact = buildContactLinks(data?.organization?.phone, r?.reference_code);
 
   return (
-    <div className="min-h-screen bg-[#F6F4EF] px-4 py-8 text-[#181715]">
+    <div className={`min-h-screen bg-[#F6F4EF] px-4 py-8 text-[#181715] ${contact ? 'pb-28 sm:pb-8' : ''}`}>
       <div className="mx-auto max-w-2xl space-y-5">
         <header className="flex items-center justify-between">
           <QuantroBrand variant="light" />
-          {data?.organization?.name && (
-            <span className="text-sm font-medium" style={{ color: brand }}>
-              {data.organization.name}
-            </span>
-          )}
+          <div className="flex items-center gap-3">
+            {data?.organization?.name && (
+              <span className="text-sm font-medium" style={{ color: brand }}>
+                {data.organization.name}
+              </span>
+            )}
+            {contact && (
+              <a
+                href={contact.tel}
+                className="hidden items-center gap-1.5 rounded-[5px] bg-[#181715] px-3 py-1.5 text-xs font-medium text-[#F6F4EF] transition-colors hover:bg-[#C84B31] sm:inline-flex"
+              >
+                <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+                {contact.display}
+              </a>
+            )}
+          </div>
         </header>
 
         {!data && !loadError && (
@@ -232,9 +249,15 @@ const ReceptionPage = () => {
                   horodatée par le serveur et rattachée à l’empreinte du document ci-dessus.
                 </label>
                 {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
-                <Button type="submit" disabled={submitting} className="w-full">
-                  {submitting ? 'Envoi…' : 'Envoyer ma réponse'}
-                </Button>
+                <MorphButton
+                  type="submit"
+                  state={submitting ? 'loading' : justSent ? 'success' : 'idle'}
+                  loadingLabel="Envoi…"
+                  successLabel="Réponse envoyée"
+                  className="w-full"
+                >
+                  Envoyer ma réponse
+                </MorphButton>
                 <p className="text-xs text-[#8E8982]">Lien valable jusqu’au {fmt(data.expires_at)}.</p>
               </form>
             )}
@@ -242,6 +265,33 @@ const ReceptionPage = () => {
         )}
         <footer><LegalLinks /></footer>
       </div>
+
+      {contact && (
+        /* Sur mobile, appeler ou écrire à l'entreprise reste toujours à un pouce */
+        <nav
+          aria-label="Contacter l’entreprise"
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-[#DDD8CE] bg-[#F6F4EF]/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur sm:hidden"
+        >
+          <div className="mx-auto flex max-w-2xl gap-2">
+            <a
+              href={contact.tel}
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-[5px] bg-[#181715] py-3 text-sm font-medium text-[#F6F4EF] transition-transform active:scale-[0.97]"
+            >
+              <Phone className="h-4 w-4" aria-hidden="true" />
+              Appeler
+            </a>
+            <a
+              href={contact.whatsapp}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-[5px] border border-[#1E5641] bg-white py-3 text-sm font-medium text-[#1E5641] transition-transform active:scale-[0.97]"
+            >
+              <MessageCircle className="h-4 w-4" aria-hidden="true" />
+              WhatsApp
+            </a>
+          </div>
+        </nav>
+      )}
     </div>
   );
 };

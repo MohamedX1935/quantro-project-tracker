@@ -325,7 +325,7 @@ const OrganizationsManager = ({ onSwitchedOrganization }: OrganizationsManagerPr
           <Input
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Rechercher une PME par nom, raison sociale, ICE, RC..."
+            placeholder="Rechercher une PME par nom, raison sociale, ICE, RC…"
             className="h-10 rounded-[5px] border-[#D6D1C7] bg-white pl-10 text-sm"
           />
         </div>
@@ -548,7 +548,7 @@ const OrganizationsManager = ({ onSwitchedOrganization }: OrganizationsManagerPr
                 <Input
                   value={newOrg.ice}
                   onChange={(e) => setNewOrg((p) => ({ ...p, ice: e.target.value }))}
-                  placeholder="0015..."
+                  placeholder="0015…"
                   className="rounded-[5px] border-[#D6D1C7] font-mono"
                 />
               </div>
