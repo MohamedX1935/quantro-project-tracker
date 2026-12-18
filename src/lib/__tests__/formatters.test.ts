@@ -37,13 +37,18 @@ describe('reportFormatters', () => {
   });
 
   it('calcule l’écart au délai', () => {
+    expect(computeScheduleVariance('2026-12-10', '2026-12-08T09:00:00')?.label).toBe('Avance (2 j)');
     expect(computeScheduleVariance('2026-12-10', '2026-12-08T23:59:59')?.label).toBe('Avance (2 j)');
-    expect(computeScheduleVariance('2026-12-10', '2026-12-13T10:00:00')?.label).toBe('Retard (+2 j)');
+    expect(computeScheduleVariance('2026-12-10', '2026-12-11T00:30:00')?.label).toBe('Retard (+1 j)');
+    expect(computeScheduleVariance('2026-12-10', '2026-12-13T10:00:00')?.label).toBe('Retard (+3 j)');
     expect(computeScheduleVariance(null, new Date())).toBeNull();
   });
 
-  // Bogue connu, corrigé au Lot 5 : une tâche terminée le jour même de l'échéance affiche « Avance (1 j) ».
-  it.todo('affiche « Dans les délais » pour une tâche terminée le jour de l’échéance');
+  it('affiche « Dans les délais » pour une tâche terminée le jour de l’échéance', () => {
+    expect(computeScheduleVariance('2026-12-10', '2026-12-10T08:00:00')?.label).toBe('Dans les délais');
+    expect(computeScheduleVariance('2026-12-10', '2026-12-10T23:30:00')?.label).toBe('Dans les délais');
+    expect(computeScheduleVariance('2026-12-10', 'pas une date')).toBeNull();
+  });
 });
 
 describe('sectorPacks', () => {

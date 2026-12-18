@@ -587,6 +587,23 @@ export type Database = {
           is_intact: boolean | null
         }[]
       }
+      review_task_report: {
+        Args: {
+          p_report_id: string
+          p_status: string
+          p_comment?: string | null
+          p_close_task?: boolean
+        }
+        Returns: Database["public"]["Tables"]["task_reports"]["Row"]
+      }
+      decide_extension_request: {
+        Args: {
+          p_request_id: string
+          p_status: string
+          p_admin_response?: string | null
+        }
+        Returns: Database["public"]["Tables"]["extension_requests"]["Row"]
+      }
       get_my_account_status: {
         Args: Record<PropertyKey, never>
         Returns: {

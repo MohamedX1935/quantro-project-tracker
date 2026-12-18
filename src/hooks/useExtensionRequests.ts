@@ -1,6 +1,7 @@
 
 import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { reportDbError } from '@/lib/dbErrors';
 import { useAuth } from '@/contexts/AuthContext';
 import { notifyStatsChanged } from '@/hooks/useAdminStats';
 
@@ -144,7 +145,7 @@ export const useExtensionRequests = () => {
         });
 
       if (error) {
-        console.error('Error creating extension request:', error);
+        reportDbError('Demande de délai non envoyée', error);
         return false;
       }
 
@@ -152,90 +153,29 @@ export const useExtensionRequests = () => {
       notifyStatsChanged();
       return true;
     } catch (error) {
-      console.error('Error creating extension request:', error);
+      reportDbError('Demande de délai non envoyée', error as Error);
       return false;
     }
   };
 
-  const updateExtensionRequest = async (requestId: string, status: string, adminResponse?: string) => {
-    try {
-      const updateData: any = {
-        status,
-        updated_at: new Date().toISOString()
-      };
-
-      if (adminResponse) {
-        updateData.admin_response = adminResponse;
-      }
-
-      const { error } = await supabase
-        .from('extension_requests')
-        .update(updateData)
-        .eq('id', requestId);
-
-      if (error) {
-        console.error('Error updating extension request:', error);
-        return false;
-      }
-
-      // Si la demande est approuvée, mettre à jour la deadline de la tâche
-      if (status === 'Approuvée') {
-        const request = requests.find(r => r.id === requestId);
-        if (request) {
-          await updateTaskDeadline(request.task_id, request.requested_extension);
-        }
-      }
-
-      await fetchExtensionRequests();
-      notifyStatsChanged();
-      return true;
-    } catch (error) {
-      console.error('Error updating extension request:', error);
+  const updateExtensionRequest = async (
+    requestId: string,
+    status: string,
+    adminResponse?: string
+  ): Promise<boolean> => {
+    // Décision et report de l'échéance dans une seule transaction côté base
+    const { error } = await supabase.rpc('decide_extension_request', {
+      p_request_id: requestId,
+      p_status: status,
+      p_admin_response: adminResponse ?? null,
+    });
+    if (error) {
+      reportDbError('Décision impossible', error);
       return false;
     }
-  };
-
-  const updateTaskDeadline = async (taskId: string, extension: string | null) => {
-    if (!extension) return;
-
-    try {
-      // Récupérer la deadline actuelle de la tâche
-      const { data: task, error: fetchError } = await supabase
-        .from('project_tasks')
-        .select('deadline')
-        .eq('id', taskId)
-        .single();
-
-      if (fetchError || !task) {
-        console.error('Error fetching task deadline:', fetchError);
-        return;
-      }
-
-      // Calculer la nouvelle deadline
-      const currentDeadline = new Date(task.deadline);
-      let newDeadline = new Date(currentDeadline);
-
-      // Parser l'extension demandée
-      if (extension.includes('jour')) {
-        const days = parseInt(extension);
-        newDeadline.setDate(currentDeadline.getDate() + days);
-      } else if (extension.includes('semaine')) {
-        const weeks = parseInt(extension);
-        newDeadline.setDate(currentDeadline.getDate() + (weeks * 7));
-      }
-
-      // Mettre à jour la deadline de la tâche
-      const { error: updateError } = await supabase
-        .from('project_tasks')
-        .update({ deadline: newDeadline.toISOString().split('T')[0] })
-        .eq('id', taskId);
-
-      if (updateError) {
-        console.error('Error updating task deadline:', updateError);
-      }
-    } catch (error) {
-      console.error('Error updating task deadline:', error);
-    }
+    await fetchExtensionRequests();
+    notifyStatsChanged();
+    return true;
   };
 
   useEffect(() => {

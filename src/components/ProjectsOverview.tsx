@@ -205,12 +205,6 @@ const ProjectsOverview = () => {
         description: `Le projet « ${projectToDelete.name} » a été supprimé avec succès.`,
       });
       setProjectToDelete(null);
-    } else {
-      toast({
-        title: "Erreur",
-        description: "Une erreur est survenue lors de la suppression du projet.",
-        variant: "destructive",
-      });
     }
   };
 

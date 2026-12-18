@@ -26,7 +26,7 @@ interface AuthContextType {
   logout: () => Promise<void>;
   createUser: (userData: {
     username: string;
-    password: string;
+    password?: string;
     role: 'admin' | 'employee';
     email?: string;
     firstName?: string;
@@ -36,18 +36,23 @@ interface AuthContextType {
   }) => Promise<boolean>;
   createUserDetailed: (userData: {
     username: string;
-    password: string;
+    password?: string;
     role: 'admin' | 'employee';
     email?: string;
     firstName?: string;
     lastName?: string;
     specialty?: string;
     organizationId?: string;
-  }) => Promise<{ success: boolean; error?: string }>;
+  }) => Promise<{ success: boolean; error?: string; temporaryPassword?: string | null }>;
   deleteUser: (
     userId: string,
     transferToUserId?: string
   ) => Promise<{ success: boolean; error?: string }>;
+  resetUserPassword: (
+    userId: string
+  ) => Promise<{ success: boolean; error?: string; temporaryPassword?: string }>;
+  completePasswordChange: (newPassword: string) => Promise<{ success: boolean; error?: string }>;
+  mustChangePassword: boolean;
   refreshUsers: () => Promise<void>;
   isAuthenticated: boolean;
 }
@@ -64,6 +69,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     createUser,
     createUserDetailed,
     deleteUser,
+    resetUserPassword,
+    completePasswordChange,
+    mustChangePassword,
     refreshUsers,
   } = useSupabaseAuth();
 
@@ -98,7 +106,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const scopedCreateUserDetailed = async (userData: {
     username: string;
-    password: string;
+    password?: string;
     role: 'admin' | 'employee';
     email?: string;
     firstName?: string;
@@ -114,7 +122,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const scopedCreateUser = async (userData: {
     username: string;
-    password: string;
+    password?: string;
     role: 'admin' | 'employee';
     email?: string;
     firstName?: string;
@@ -148,10 +156,19 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         activeOrgId,
         setActiveOrgId,
         login: loginUser,
-        logout: logoutUser,
+        logout: async () => {
+          if (typeof window !== 'undefined') {
+            window.localStorage.removeItem(ROOT_ACTIVE_ORG_STORAGE_KEY);
+          }
+          setRootSelectedOrgId(null);
+          await logoutUser();
+        },
         createUser: scopedCreateUser,
         createUserDetailed: scopedCreateUserDetailed,
         deleteUser,
+        resetUserPassword,
+        completePasswordChange,
+        mustChangePassword,
         refreshUsers,
         isAuthenticated: !!user,
       }}

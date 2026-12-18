@@ -9,14 +9,19 @@ import Index from "./pages/Index";
 import ProjectDetails from "./pages/ProjectDetails";
 import NotFound from "./pages/NotFound";
 import LoginPage from "./components/LoginPage";
+import { ForcePasswordChange } from "./components/ForcePasswordChange";
 
 const queryClient = new QueryClient();
 
 const AppContent = () => {
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, user, mustChangePassword } = useAuth();
 
   if (!isAuthenticated || !user) {
     return <LoginPage />;
+  }
+
+  if (mustChangePassword) {
+    return <ForcePasswordChange />;
   }
 
   // Super-Admin (root), Direction (admin) et Collaborateur (employee) partagent le routeur complet ;

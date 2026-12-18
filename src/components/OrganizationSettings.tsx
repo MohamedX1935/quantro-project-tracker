@@ -1,3 +1,4 @@
+import { ICE_ERROR_MESSAGE, isValidIce, normalizeIce } from "@/lib/validators";
 import { useState, useEffect, useRef } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -157,12 +158,17 @@ const OrganizationSettings = () => {
       ? form.brand_color.trim()
       : "#C84B31";
 
+    if (!isValidIce(form.ice)) {
+      toast({ title: "ICE invalide", description: ICE_ERROR_MESSAGE, variant: "destructive" });
+      return;
+    }
+
     setIsSaving(true);
     const ok = await updateOrganization(organization.id, {
       name: form.name.trim(),
       legal_name: form.legal_name.trim() || null,
       brand_color: cleanHex,
-      ice: form.ice.trim() || null,
+      ice: normalizeIce(form.ice),
       rc: form.rc.trim() || null,
       tax_id: form.tax_id.trim() || null,
       patente: form.patente.trim() || null,

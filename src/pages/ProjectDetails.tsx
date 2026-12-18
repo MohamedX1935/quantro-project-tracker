@@ -1,3 +1,4 @@
+import { ICE_ERROR_MESSAGE, isValidIce, normalizeIce } from "@/lib/validators";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -333,6 +334,11 @@ const ProjectDetails = () => {
       return;
     }
 
+    if (!isValidIce(editForm.client_ice)) {
+      toast({ title: "ICE client invalide", description: ICE_ERROR_MESSAGE, variant: "destructive" });
+      return;
+    }
+
     setIsSaving(true);
     const success = await updateProject(projectId, {
       name: editForm.name.trim(),
@@ -341,7 +347,7 @@ const ProjectDetails = () => {
       priority: editForm.priority,
       location: editForm.location.trim(),
       client_name: editForm.client_name.trim() || null,
-      client_ice: editForm.client_ice.trim() || null,
+      client_ice: normalizeIce(editForm.client_ice),
       po_number: editForm.po_number.trim() || null,
     });
     setIsSaving(false);
@@ -351,12 +357,6 @@ const ProjectDetails = () => {
       toast({
         title: "Projet mis à jour",
         description: "Les informations clés du projet ont été enregistrées.",
-      });
-    } else {
-      toast({
-        title: "Erreur",
-        description: "Impossible de mettre à jour le projet.",
-        variant: "destructive",
       });
     }
   };

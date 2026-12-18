@@ -31,13 +31,19 @@ import {
   Upload,
   FileText,
   Search,
+  KeyRound,
 } from "lucide-react";
+import { passwordProblem, PASSWORD_MIN_LENGTH } from "@/lib/validators";
 import { useAuth, type User } from "@/contexts/AuthContext";
 import { toast } from "@/hooks/use-toast";
 import ConfirmDialog from "@/components/ConfirmDialog";
 
 const UserManagement = () => {
-  const { user: currentUser, users, createUserDetailed, deleteUser } = useAuth();
+  const { user: currentUser, users, createUserDetailed, deleteUser, resetUserPassword } = useAuth();
+  // Mots de passe temporaires générés par le serveur : affichés une seule fois, jamais stockés.
+  const [issuedPasswords, setIssuedPasswords] = useState<{ username: string; password: string }[]>([]);
+  const [userToReset, setUserToReset] = useState<User | null>(null);
+  const [isResetting, setIsResetting] = useState(false);
   const isRoot = currentUser?.role === "root";
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
@@ -80,13 +86,14 @@ const UserManagement = () => {
   const handleCreateUser = async () => {
     setError("");
 
-    if (!newUser.username || !newUser.password) {
-      setError("L'identifiant et le mot de passe sont obligatoires.");
+    if (!newUser.username) {
+      setError("L'identifiant est obligatoire.");
       return;
     }
 
-    if (newUser.password.length < 6) {
-      setError("Le mot de passe doit contenir au moins 6 caractères.");
+    const pwdProblem = newUser.password ? passwordProblem(newUser.password) : null;
+    if (pwdProblem) {
+      setError(pwdProblem);
       return;
     }
 
@@ -95,6 +102,9 @@ const UserManagement = () => {
     setIsCreating(false);
 
     if (res.success) {
+      if (res.temporaryPassword) {
+        setIssuedPasswords([{ username: newUser.username, password: res.temporaryPassword }]);
+      }
       toast({
         title: "Utilisateur créé",
         description: `Le compte ${newUser.username} a été créé avec succès.`,
@@ -169,6 +179,23 @@ const UserManagement = () => {
     }
   };
 
+  const handleConfirmResetPassword = async () => {
+    if (!userToReset) return;
+    setIsResetting(true);
+    const res = await resetUserPassword(userToReset.id);
+    setIsResetting(false);
+    if (res.success && res.temporaryPassword) {
+      setIssuedPasswords([{ username: userToReset.username, password: res.temporaryPassword }]);
+      setUserToReset(null);
+    } else {
+      toast({
+        title: "Réinitialisation impossible",
+        description: res.error || "Réessayez dans un instant.",
+        variant: "destructive",
+      });
+    }
+  };
+
   const parseCSVFile = (file: File): Promise<any[]> => {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -178,7 +205,7 @@ const UserManagement = () => {
           const lines = csvText.trim().split("\n");
           const headers = lines[0].split(",").map((h) => h.trim());
 
-          const expectedHeaders = ["username", "password", "role", "firstName", "lastName", "email"];
+          const expectedHeaders = ["username", "role", "firstName", "lastName", "email"];
           const missingHeaders = expectedHeaders.filter((h) => !headers.includes(h));
           if (missingHeaders.length > 0) {
             reject(new Error(`Colonnes manquantes : ${missingHeaders.join(", ")}`));
@@ -195,7 +222,7 @@ const UserManagement = () => {
               record[header] = values[index];
             });
 
-            if (record.username && record.password && record.role) {
+            if (record.username && record.role) {
               parsed.push(record);
             }
           }
@@ -231,6 +258,7 @@ const UserManagement = () => {
       let successCount = 0;
       let errorCount = 0;
       const errors: string[] = [];
+      const generated: { username: string; password: string }[] = [];
 
       for (const userData of imported) {
         if (!["admin", "employee"].includes(userData.role)) {
@@ -239,9 +267,16 @@ const UserManagement = () => {
           continue;
         }
 
+        const csvPwdProblem = userData.password ? passwordProblem(userData.password) : null;
+        if (csvPwdProblem) {
+          errors.push(`${userData.username} : ${csvPwdProblem}`);
+          errorCount++;
+          continue;
+        }
+
         const res = await createUserDetailed({
           username: userData.username,
-          password: userData.password,
+          password: userData.password || undefined,
           role: userData.role as "admin" | "employee",
           email: userData.email || "",
           firstName: userData.firstName || "",
@@ -251,11 +286,16 @@ const UserManagement = () => {
 
         if (res.success) {
           successCount++;
+          if (res.temporaryPassword) {
+            generated.push({ username: userData.username, password: res.temporaryPassword });
+          }
         } else {
           errors.push(`${userData.username} : ${res.error || "échec"}`);
           errorCount++;
         }
       }
+
+      if (generated.length > 0) setIssuedPasswords(generated);
 
       toast({
         title: "Import terminé",
@@ -352,7 +392,7 @@ const UserManagement = () => {
                         username,password,role,firstName,lastName,email,specialty
                       </code>
                       <p className="mt-2 text-xs leading-relaxed text-[#6E6963]">
-                        • <strong>username</strong>, <strong>password</strong> (6 car. min.) et <strong>role</strong> (`admin` ou `employee`) sont obligatoires.
+                        • <strong>username</strong> et <strong>role</strong> (`admin` ou `employee`) sont obligatoires. <strong>password</strong> est facultatif ({PASSWORD_MIN_LENGTH} car. min., lettres et chiffres) : laissé vide, un mot de passe temporaire est généré et devra être changé à la première connexion.
                         <br />• <strong>firstName</strong>, <strong>lastName</strong>, <strong>email</strong> et <strong>specialty</strong> sont optionnels.
                       </p>
                     </div>
@@ -447,15 +487,15 @@ const UserManagement = () => {
 
                 <div className="space-y-1.5">
                   <Label htmlFor="password" className="text-xs font-semibold uppercase tracking-wider text-[#44403B]">
-                    Mot de passe *
+                    Mot de passe (facultatif)
                   </Label>
                   <Input
                     id="password"
                     type="password"
+                    autoComplete="new-password"
                     value={newUser.password}
                     onChange={(e) => setNewUser((prev) => ({ ...prev, password: e.target.value }))}
-                    placeholder="6 caractères minimum"
-                    required
+                    placeholder={`Vide = temporaire généré · ${PASSWORD_MIN_LENGTH} car. min.`}
                     className="rounded-[5px] border-[#D6D1C7]"
                   />
                 </div>
@@ -604,15 +644,28 @@ const UserManagement = () => {
                     {account.role !== "root" &&
                       (isRoot || account.role === "employee") &&
                       account.id !== currentUser?.id && (
+                      <div className="flex shrink-0 gap-1.5">
                       <Button
                         variant="outline"
                         size="sm"
+                        onClick={() => setUserToReset(account)}
+                        className="h-8 shrink-0 rounded-[5px] border-[#D6D1C7] bg-white px-2.5 text-[#44403B] hover:bg-[#F1EEE8]"
+                        title="Réinitialiser le mot de passe"
+                        aria-label={`Réinitialiser le mot de passe de ${account.username}`}
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        aria-label={`Supprimer le compte ${account.username}`}
                         onClick={() => setUserToDelete(account)}
                         className="h-8 shrink-0 rounded-[5px] border-[#E8B4A8] bg-white px-2.5 text-[#8F2816] hover:bg-[#FCECE9]"
                         title="Supprimer ce compte"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
+                      </div>
                     )}
                   </div>
                 );
@@ -670,6 +723,63 @@ const UserManagement = () => {
           </div>
         )}
       </ConfirmDialog>
+
+      <ConfirmDialog
+        open={!!userToReset}
+        onOpenChange={(o) => {
+          if (!o) setUserToReset(null);
+        }}
+        title="Réinitialiser le mot de passe ?"
+        description={
+          userToReset
+            ? `Un mot de passe temporaire sera généré pour @${userToReset.username}. Son mot de passe actuel cessera de fonctionner et il devra en choisir un nouveau à la prochaine connexion.`
+            : ""
+        }
+        confirmLabel="Réinitialiser"
+        isLoading={isResetting}
+        onConfirm={handleConfirmResetPassword}
+      />
+
+      <Dialog
+        open={issuedPasswords.length > 0}
+        onOpenChange={(o) => {
+          if (!o) setIssuedPasswords([]);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Mot(s) de passe temporaire(s)</DialogTitle>
+            <DialogDescription>
+              Transmettez-les par un canal sûr. Ils ne seront plus affichés après fermeture, et
+              chaque personne devra choisir son propre mot de passe à la première connexion.
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="max-h-64 space-y-2 overflow-y-auto">
+            {issuedPasswords.map((p) => (
+              <li
+                key={p.username}
+                className="flex items-center justify-between gap-3 rounded-[5px] border border-[#E3DFD7] bg-[#FAF9F6] px-3 py-2"
+              >
+                <span className="truncate text-sm">@{p.username}</span>
+                <code className="select-all font-mono text-sm">{p.password}</code>
+              </li>
+            ))}
+          </ul>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() =>
+                navigator.clipboard
+                  ?.writeText(issuedPasswords.map((p) => `${p.username};${p.password}`).join("\n"))
+                  .then(() => toast({ title: "Copié dans le presse-papiers" }))
+              }
+            >
+              Copier
+            </Button>
+            <Button onClick={() => setIssuedPasswords([])}>J’ai noté</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
