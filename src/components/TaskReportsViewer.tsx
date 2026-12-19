@@ -805,7 +805,15 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                           Signé client
                         </Badge>
                       )}
-                      {report.stamped_pv_path && (
+                      {!report.client_signature_path &&
+                        report.client_receptions?.some((r) => r.purpose === "pv") && (
+                          <Badge className="rounded-[4px] border border-[#CBE1D5] bg-[#EAF3EE] text-[10.5px] font-medium text-[#1E5641] hover:bg-[#EAF3EE]">
+                            <ShieldCheck className="mr-1 h-2.5 w-2.5" />
+                            Réceptionné à distance
+                          </Badge>
+                        )}
+                      {(report.stamped_pv_path ||
+                        report.client_receptions?.some((r) => Boolean(r.stamped_scan_data_url))) && (
                         <Badge className="rounded-[4px] border border-[#DDD8CE] bg-[#FAF9F6] text-[10.5px] font-medium text-[#181715] hover:bg-[#FAF9F6]">
                           <Stamp className="mr-1 h-2.5 w-2.5 text-[#C84B31]" />
                           Cachet humide
@@ -910,7 +918,9 @@ const TaskReportsViewer = ({ onUpdated }: TaskReportsViewerProps) => {
                       </Button>
                     )}
 
-                    {!report.client_signature_path && canAttachProofOrSign(report) && (
+                    {receptionMode !== "strict" &&
+                      !report.client_signature_path &&
+                      canAttachProofOrSign(report) && (
                       <Button
                         variant="outline"
                         size="sm"

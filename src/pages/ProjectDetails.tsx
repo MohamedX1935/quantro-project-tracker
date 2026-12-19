@@ -64,6 +64,9 @@ const ProjectDetails = () => {
     client_name: "",
     client_ice: "",
     po_number: "",
+    client_contact_name: "",
+    client_contact_phone: "",
+    client_contact_email: "",
   });
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -320,6 +323,9 @@ const ProjectDetails = () => {
       client_name: project.client_name || "",
       client_ice: project.client_ice || "",
       po_number: project.po_number || "",
+      client_contact_name: project.client_contact_name || "",
+      client_contact_phone: project.client_contact_phone || "",
+      client_contact_email: project.client_contact_email || "",
     });
     setShowEditProject(true);
   };
@@ -368,6 +374,9 @@ const ProjectDetails = () => {
       client_name: editForm.client_name.trim() || null,
       client_ice: normalizeIce(editForm.client_ice),
       po_number: editForm.po_number.trim() || null,
+      client_contact_name: editForm.client_contact_name.trim() || null,
+      client_contact_phone: editForm.client_contact_phone.trim() || null,
+      client_contact_email: editForm.client_contact_email.trim() || null,
     });
     setIsSaving(false);
 
@@ -1240,7 +1249,7 @@ const ProjectDetails = () => {
         </Dialog>
 
         <Dialog open={showEditProject} onOpenChange={setShowEditProject}>
-          <DialogContent className="rounded-[6px] border-[#DDD8CE] bg-white sm:max-w-lg">
+          <DialogContent className="max-h-[90vh] overflow-y-auto rounded-[6px] border-[#DDD8CE] bg-white sm:max-w-lg">
             <DialogHeader className="border-b border-[#EFECE6] pb-3">
               <DialogTitle className="font-display text-lg text-[#181715]">
                 Modifier les informations du projet
@@ -1345,6 +1354,47 @@ const ProjectDetails = () => {
                     placeholder="0015…"
                     className="w-full rounded-[4px] border border-[#D6D1C7] bg-white px-2.5 py-1.5 font-mono text-xs text-[#181715]"
                   />
+                </div>
+                <div className="sm:col-span-3 border-t border-[#E8E4DC] pt-2.5">
+                  <p className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#6E6963]">
+                    Contact officiel de réception client (WhatsApp &amp; Email)
+                  </p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-[#44403B]">
+                        Référent client
+                      </label>
+                      <input
+                        value={editForm.client_contact_name}
+                        onChange={(e) => setEditForm((prev) => ({ ...prev, client_contact_name: e.target.value }))}
+                        placeholder="Rachid El Fassi"
+                        className="w-full rounded-[4px] border border-[#D6D1C7] bg-white px-2.5 py-1.5 text-xs text-[#181715]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-[#44403B]">
+                        WhatsApp officiel
+                      </label>
+                      <input
+                        value={editForm.client_contact_phone}
+                        onChange={(e) => setEditForm((prev) => ({ ...prev, client_contact_phone: e.target.value }))}
+                        placeholder="+212 6 00 00 00 00"
+                        className="w-full rounded-[4px] border border-[#D6D1C7] bg-white px-2.5 py-1.5 font-mono text-xs text-[#181715]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-[#44403B]">
+                        Email officiel
+                      </label>
+                      <input
+                        type="email"
+                        value={editForm.client_contact_email}
+                        onChange={(e) => setEditForm((prev) => ({ ...prev, client_contact_email: e.target.value }))}
+                        placeholder="reception@client.ma"
+                        className="w-full rounded-[4px] border border-[#D6D1C7] bg-white px-2.5 py-1.5 text-xs text-[#181715]"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
               <div className="flex justify-end gap-2 border-t border-[#EFECE6] pt-4">

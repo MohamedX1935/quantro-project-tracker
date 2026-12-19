@@ -84,6 +84,9 @@ export interface TaskReport {
       client_name?: string | null;
       client_ice?: string | null;
       po_number?: string | null;
+      client_contact_name?: string | null;
+      client_contact_phone?: string | null;
+      client_contact_email?: string | null;
       sector_pack?: string | null;
     };
   };
@@ -188,6 +191,9 @@ export const useTaskReports = () => {
               client_name,
               client_ice,
               po_number,
+              client_contact_name,
+              client_contact_phone,
+              client_contact_email,
               sector_pack
             )
           )
@@ -301,6 +307,9 @@ export const useTaskReports = () => {
               client_name: row.project_tasks?.projects?.client_name ?? null,
               client_ice: row.project_tasks?.projects?.client_ice ?? null,
               po_number: row.project_tasks?.projects?.po_number ?? null,
+              client_contact_name: row.project_tasks?.projects?.client_contact_name ?? null,
+              client_contact_phone: row.project_tasks?.projects?.client_contact_phone ?? null,
+              client_contact_email: row.project_tasks?.projects?.client_contact_email ?? null,
               sector_pack: row.project_tasks?.projects?.sector_pack ?? null,
             },
           },
@@ -334,7 +343,9 @@ export const useTaskReports = () => {
       if (reportIds.length > 0 && userRole !== 'employee') {
         const { data: receptions } = await supabase
           .from('client_receptions')
-          .select('id, report_id, purpose, decision, signer_name, signer_role, signer_email, comment, report_integrity_sha256, received_at')
+          .select(
+            'id, report_id, purpose, decision, signer_name, signer_role, signer_email, comment, report_integrity_sha256, received_at, signature_data_url, stamped_scan_data_url, stamped_scan_name, reception_channel, user_agent'
+          )
           .in('report_id', reportIds)
           .order('received_at', { ascending: false });
         const byReport = new Map<string, ClientReception[]>();

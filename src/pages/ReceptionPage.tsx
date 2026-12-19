@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { MorphButton } from '@/components/MorphButton';
@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { QuantroBrand } from '@/components/QuantroMark';
+import SignaturePad, { type SignaturePadHandle } from '@/components/SignaturePad';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { describeDbError } from '@/lib/dbErrors';
 import {
@@ -13,19 +14,36 @@ import {
   DECISION_LABELS,
   DECISIONS_BY_PURPOSE,
   decisionNeedsComment,
+  RECEPTION_CHANNEL_LABELS,
+  type ReceptionChannel,
   type ReceptionDecision,
   type ReceptionPurpose,
 } from '@/lib/reception';
+import { parseTechnicalReadings, type TechnicalReadingItem } from '@/lib/sectorPacks';
 import { LegalLinks } from '@/pages/legal/LegalLinks';
-import { MessageCircle, Phone } from 'lucide-react';
+import { FileCheck2, MessageCircle, PenLine, Phone, Upload, X } from 'lucide-react';
 
 interface ReceptionData {
   purpose: ReceptionPurpose;
   expires_at: string;
   already_answered: boolean;
-  answer: { decision: ReceptionDecision; signer_name: string; received_at: string } | null;
+  answer: {
+    decision: ReceptionDecision;
+    signer_name: string;
+    received_at: string;
+    reception_channel?: ReceptionChannel | null;
+    has_signature?: boolean;
+    has_stamped_scan?: boolean;
+    stamped_scan_name?: string | null;
+  } | null;
   organization: { name: string | null; legal_name: string | null; brand_color: string | null; phone?: string | null } | null;
-  project: { name: string; client_name: string | null; location: string | null; po_number: string | null };
+  project: {
+    name: string;
+    client_name: string | null;
+    location: string | null;
+    po_number: string | null;
+    client_contact_name?: string | null;
+  };
   task_title: string;
   report: {
     reference_code: string | null;
@@ -33,6 +51,10 @@ interface ReceptionData {
     delivery_status: string;
     difficulties: string | null;
     recommendations: string | null;
+    time_spent?: number | null;
+    arrival_time?: string | null;
+    departure_time?: string | null;
+    technical_readings?: unknown;
     completed_at: string;
     validated_at: string | null;
     integrity_sha256: string | null;
@@ -51,6 +73,58 @@ const DELIVERY_LABELS: Record<string, string> = {
 
 const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString('fr-FR') : '—');
 
+const blobToDataUrl = (blob: Blob): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Lecture du fichier impossible.'));
+    reader.readAsDataURL(blob);
+  });
+
+const prepareStampedScanDataUrl = async (file: File): Promise<string> => {
+  if (file.type === 'application/pdf') {
+    if (file.size > 1_500_000) {
+      throw new Error('Le fichier PDF dépasse 1,5 Mo. Compressez-le ou prenez une photo du PV tamponné.');
+    }
+    return blobToDataUrl(file);
+  }
+  if (file.type.startsWith('image/')) {
+    const rawUrl = await blobToDataUrl(file);
+    return new Promise<string>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1500;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Traitement d’image indisponible sur ce navigateur.'));
+          return;
+        }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressed = canvas.toDataURL('image/jpeg', 0.82);
+        if (compressed.length > 2_100_000) {
+          resolve(canvas.toDataURL('image/jpeg', 0.65));
+        } else {
+          resolve(compressed);
+        }
+      };
+      img.onerror = () => reject(new Error('Impossible de lire cette image.'));
+      img.src = rawUrl;
+    });
+  }
+  throw new Error('Format non supporté. Utilisez une photo (JPG, PNG) ou un fichier PDF.');
+};
+
 /** Page publique ouverte par le client depuis le lien reçu (aucun compte requis). */
 const ReceptionPage = () => {
   const { token = '' } = useParams();
@@ -63,10 +137,20 @@ const ReceptionPage = () => {
   const [signerEmail, setSignerEmail] = useState('');
   const [comment, setComment] = useState('');
   const [consent, setConsent] = useState(false);
+  const [channel, setChannel] = useState<ReceptionChannel>('client_remote_link');
+  const sigPadRef = useRef<SignaturePadHandle | null>(null);
+  const [hasSig, setHasSig] = useState(false);
+  const [stampedScanDataUrl, setStampedScanDataUrl] = useState<string | null>(null);
+  const [stampedScanName, setStampedScanName] = useState<string | null>(null);
+  const [processingScan, setProcessingScan] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [justSent, setJustSent] = useState(false);
-  const [done, setDone] = useState<{ received_at: string; decision: ReceptionDecision } | null>(null);
+  const [done, setDone] = useState<{
+    received_at: string;
+    decision: ReceptionDecision;
+    channel: ReceptionChannel;
+  } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -80,12 +164,33 @@ const ReceptionPage = () => {
         );
         return;
       }
-      setData(result as unknown as ReceptionData);
+      const parsed = result as unknown as ReceptionData;
+      setData(parsed);
+      if (parsed.project?.client_contact_name) {
+        setSignerName((prev) => (prev.trim() ? prev : parsed.project.client_contact_name || ''));
+      }
     });
     return () => {
       cancelled = true;
     };
   }, [token]);
+
+  const handleStampedScanSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setFormError(null);
+    setProcessingScan(true);
+    try {
+      const dataUrl = await prepareStampedScanDataUrl(file);
+      setStampedScanDataUrl(dataUrl);
+      setStampedScanName(file.name.slice(0, 180));
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Fichier invalide.');
+    } finally {
+      setProcessingScan(false);
+    }
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -93,10 +198,22 @@ const ReceptionPage = () => {
     if (signerName.trim().length < 2) return setFormError('Indiquez votre nom.');
     if (decisionNeedsComment(decision) && !comment.trim())
       return setFormError('Précisez vos réserves ou le motif.');
+    if (channel === 'wet_stamp_upload' && !stampedScanDataUrl)
+      return setFormError('Joignez la photo ou le scan PDF du PV tamponné au cachet humide.');
     if (!consent) return setFormError('Cochez la case de confirmation.');
+
     setFormError(null);
     setSubmitting(true);
-    const { data: result, error } = await supabase.rpc('submit_reception', {
+
+    let signatureDataUrl: string | null = null;
+    if (channel === 'client_remote_link' && hasSig && sigPadRef.current && !sigPadRef.current.isEmpty()) {
+      const blob = await sigPadRef.current.toPngBlob();
+      if (blob) {
+        signatureDataUrl = await blobToDataUrl(blob);
+      }
+    }
+
+    const { data: result, error } = await supabase.rpc('submit_reception_v2', {
       p_token: token,
       p_decision: decision,
       p_signer_name: signerName.trim(),
@@ -104,6 +221,10 @@ const ReceptionPage = () => {
       p_signer_email: signerEmail.trim() || null,
       p_comment: comment.trim() || null,
       p_consent: consent,
+      p_signature_data_url: signatureDataUrl,
+      p_stamped_scan_data_url: channel === 'wet_stamp_upload' ? stampedScanDataUrl : null,
+      p_stamped_scan_name: channel === 'wet_stamp_upload' ? stampedScanName : null,
+      p_channel: channel,
     });
     setSubmitting(false);
     if (error) {
@@ -115,11 +236,14 @@ const ReceptionPage = () => {
     const r = result as unknown as { received_at: string };
     // Le bouton affiche « Réponse envoyée » un instant avant l'accusé de réception
     setJustSent(true);
-    window.setTimeout(() => setDone({ received_at: r.received_at, decision }), 650);
+    window.setTimeout(() => setDone({ received_at: r.received_at, decision, channel }), 650);
   };
 
   const brand = data?.organization?.brand_color || '#C84B31';
   const r = data?.report;
+  const technicalReadings: TechnicalReadingItem[] = r?.technical_readings
+    ? parseTechnicalReadings(r.technical_readings)
+    : [];
   const contact = buildContactLinks(data?.organization?.phone, r?.reference_code);
 
   return (
@@ -178,8 +302,43 @@ const ReceptionPage = () => {
                 <div><dt className="text-[#6E6963]">Résultat</dt><dd>{DELIVERY_LABELS[r.delivery_status] ?? r.delivery_status}</dd></div>
                 <div><dt className="text-[#6E6963]">Réalisé le</dt><dd>{fmt(r.completed_at)}{r.technician ? ` · ${r.technician}` : ''}</dd></div>
                 <div><dt className="text-[#6E6963]">Validé le</dt><dd>{fmt(r.validated_at)}</dd></div>
+                {(r.arrival_time || r.departure_time || r.time_spent) && (
+                  <div>
+                    <dt className="text-[#6E6963]">Horaires / Durée</dt>
+                    <dd className="font-mono text-xs">
+                      {r.arrival_time && r.departure_time
+                        ? `${r.arrival_time} → ${r.departure_time}`
+                        : r.arrival_time || r.departure_time || ''}
+                      {r.time_spent ? `${r.arrival_time || r.departure_time ? ' · ' : ''}${r.time_spent} h` : ''}
+                    </dd>
+                  </div>
+                )}
               </dl>
               {r.summary && <p className="mt-4 whitespace-pre-wrap text-sm leading-relaxed text-[#44403B]">{r.summary}</p>}
+              {technicalReadings.length > 0 && (
+                <div className="mt-4 overflow-x-auto rounded-[5px] border border-[#E3DFD7]">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#FAF9F6] font-mono text-[10px] uppercase tracking-wider text-[#6E6963]">
+                      <tr>
+                        <th className="px-3 py-2">Paramètre / Équipement</th>
+                        <th className="px-3 py-2">Valeur / Mesure</th>
+                        <th className="px-3 py-2">N° Série / Réf.</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#EFECE6]">
+                      {technicalReadings.map((item, idx) => (
+                        <tr key={idx}>
+                          <td className="px-3 py-1.5 font-medium text-[#181715]">{item.label || '—'}</td>
+                          <td className="px-3 py-1.5 font-mono text-[#44403B]">
+                            {item.value || '—'}{item.unit ? ` ${item.unit}` : ''}
+                          </td>
+                          <td className="px-3 py-1.5 font-mono text-[#6E6963]">{item.reference_sn || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
               {r.difficulties && (
                 <p className="mt-3 whitespace-pre-wrap text-sm text-[#44403B]"><strong>Réserves / difficultés : </strong>{r.difficulties}</p>
               )}
@@ -204,6 +363,13 @@ const ReceptionPage = () => {
                   {fmt(done?.received_at ?? data.answer?.received_at ?? null)}.
                   Ce lien ne peut plus être utilisé.
                 </p>
+                {(done?.channel || data.answer?.reception_channel) && (
+                  <p className="mt-2 font-mono text-[11px] text-[#1E5641]/85">
+                    Canal certifié :{' '}
+                    {RECEPTION_CHANNEL_LABELS[(done?.channel ?? data.answer?.reception_channel) as ReceptionChannel] ??
+                      RECEPTION_CHANNEL_LABELS.client_remote_link}
+                  </p>
+                )}
               </section>
             ) : (
               <form onSubmit={submit} className="space-y-4 rounded-[6px] border border-[#DDD8CE] bg-white p-6">
@@ -243,6 +409,99 @@ const ReceptionPage = () => {
                   </Label>
                   <Textarea id="comment" value={comment} onChange={(e) => setComment(e.target.value)} maxLength={2000} rows={3} />
                 </div>
+
+                {/* Mode de visa client : Signature tactile OU Dépôt PV tamponné (Cachet humide) */}
+                <div className="space-y-3 rounded-[6px] border border-[#E3DFD7] bg-[#FAF9F6] p-3.5">
+                  <p className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#6E6963]">
+                    Visa &amp; Authentification client
+                  </p>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="tablist" aria-label="Mode de visa">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={channel === 'client_remote_link'}
+                      onClick={() => {
+                        setChannel('client_remote_link');
+                        setFormError(null);
+                      }}
+                      className={`flex items-center justify-center gap-2 rounded-[5px] border px-3 py-2 text-xs font-medium transition-colors ${
+                        channel === 'client_remote_link'
+                          ? 'border-[#181715] bg-[#181715] text-[#F6F4EF]'
+                          : 'border-[#D6D1C7] bg-white text-[#44403B] hover:border-[#181715]'
+                      }`}
+                    >
+                      <PenLine className="h-3.5 w-3.5" aria-hidden="true" />
+                      Signer sur mon écran
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={channel === 'wet_stamp_upload'}
+                      onClick={() => {
+                        setChannel('wet_stamp_upload');
+                        setFormError(null);
+                      }}
+                      className={`flex items-center justify-center gap-2 rounded-[5px] border px-3 py-2 text-xs font-medium transition-colors ${
+                        channel === 'wet_stamp_upload'
+                          ? 'border-[#181715] bg-[#181715] text-[#F6F4EF]'
+                          : 'border-[#D6D1C7] bg-white text-[#44403B] hover:border-[#181715]'
+                      }`}
+                    >
+                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                      Déposer le PV tamponné (Cachet humide)
+                    </button>
+                  </div>
+
+                  {channel === 'client_remote_link' ? (
+                    <div className="space-y-1.5">
+                      <SignaturePad ref={sigPadRef} onChange={setHasSig} />
+                      <p className="text-[11px] text-[#6E6963]">
+                        Trace manuscrite statique non biométrique (conforme Loi 09-08 / CNDP) associée au certificat SHA-256.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <p className="text-xs text-[#44403B]">
+                        Si votre procédure interne exige un cachet humide de l’entreprise, photographiez ou scannez le PV tamponné (JPG, PNG ou PDF &le; 1,5 Mo).
+                      </p>
+                      {stampedScanDataUrl ? (
+                        <div className="flex items-center justify-between gap-2 rounded-[5px] border border-[#CBE1D5] bg-[#EAF3EE] px-3 py-2 text-xs text-[#1E5641]">
+                          <span className="flex min-w-0 items-center gap-1.5 font-medium">
+                            <FileCheck2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span className="truncate">{stampedScanName || 'PV tamponné prêt'}</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setStampedScanDataUrl(null);
+                              setStampedScanName(null);
+                            }}
+                            className="rounded p-1 hover:bg-[#CBE1D5]/60"
+                            aria-label="Retirer le fichier"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <label className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[5px] border border-dashed border-[#BDB6AA] bg-white px-4 py-5 text-center text-xs text-[#6E6963] transition-colors hover:border-[#181715]">
+                          <Upload className="h-5 w-5 text-[#C84B31]" aria-hidden="true" />
+                          <span className="font-medium text-[#181715]">
+                            {processingScan ? 'Compression en cours…' : 'Choisir une photo ou un PDF du PV tamponné'}
+                          </span>
+                          <span className="text-[11px]">Appareil photo mobile, JPG, PNG ou PDF</span>
+                          <input
+                            type="file"
+                            accept="image/*,application/pdf"
+                            onChange={handleStampedScanSelect}
+                            disabled={processingScan}
+                            className="sr-only"
+                          />
+                        </label>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 <label className="flex items-start gap-2 text-sm text-[#44403B]">
                   <input type="checkbox" className="mt-1" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
                   Je confirme avoir pris connaissance de ce document et être habilité(e) à répondre. Ma réponse est

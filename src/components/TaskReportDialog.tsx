@@ -34,10 +34,12 @@ import {
   WifiOff,
   HardDriveDownload,
   Gauge,
+  ShieldCheck,
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useOrganization } from "@/contexts/OrganizationContext";
 import SignaturePad, { type SignaturePadHandle } from "@/components/SignaturePad";
 import type { TaskReport, CreateReportInput } from "@/hooks/useTaskReports";
 import { capturePunctualGps, sha256OfBlob, type PunctualGpsPosition } from "@/lib/probativeUtils";
@@ -115,6 +117,8 @@ const TaskReportDialog = ({
   onOfflineSaved,
 }: TaskReportDialogProps) => {
   const { user } = useAuth();
+  const { organization } = useOrganization();
+  const isStrictMode = organization?.reception_mode === "strict";
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [isOnline, setIsOnline] = useState<boolean>(
@@ -716,7 +720,7 @@ const TaskReportDialog = ({
       return;
     }
 
-    const canCollectSig = enableClientSig && !existingReport?.client_signature_path;
+    const canCollectSig = !isStrictMode && enableClientSig && !existingReport?.client_signature_path;
     if (canCollectSig) {
       if (!signerName.trim() || !signerRole.trim()) {
         toast({
@@ -1516,8 +1520,21 @@ const TaskReportDialog = ({
                 </div>
               )}
 
-              {/* Signature tactile du client sur site */}
+              {/* Signature tactile du client sur site (masquée en mode strict anti-fraude) */}
               {!existingReport?.client_signature_path ? (
+                isStrictMode ? (
+                  <div className="flex items-start gap-2.5 rounded-[6px] border border-[#CBE1D5] bg-[#EAF3EE]/70 p-3.5 text-xs text-[#1E5641]">
+                    <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+                    <div>
+                      <p className="font-semibold">
+                        Mode strict activé par votre direction (Anti-fraude)
+                      </p>
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-[#1E5641]/90">
+                        La signature du client sur l’appareil du technicien est désactivée. Après validation interne, votre chef de projet enverra au client son lien personnel sécurisé pour signer ou déposer le PV tamponné depuis son propre terminal.
+                      </p>
+                    </div>
+                  </div>
+                ) : (
                 <div className="rounded-[6px] border border-[#DDD8CE] bg-[#FAF9F6] p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -1654,6 +1671,7 @@ const TaskReportDialog = ({
                     </div>
                   )}
                 </div>
+                )
               ) : (
                 <div className="flex items-center gap-2 rounded-[5px] border border-[#CBE1D5] bg-[#EAF3EE] px-3 py-2 text-xs text-[#1E5641]">
                   <CheckCircle2 className="h-4 w-4 shrink-0" />

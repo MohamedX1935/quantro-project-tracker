@@ -5,6 +5,19 @@ Chronological trace of all engineering sessions, deployments, migrations, and ha
 
 ---
 
+## 2026-12-19 — Clôture complète du Sprint 4 (Réception client distante complète, Mode Strict anti-fraude, Cachet humide & Certificat PDF)
+- **Scope**: Finalisation intégrale de l'application web Quantro avant phase de tests automatisés end-to-end (Claude Cowork / Playwright) :
+  1. **Contacts officiels client sur projets** (`projects.client_contact_name`, `client_contact_phone`, `client_contact_email`) dans `ProjectContext`, `CreateProjectDialog`, `ProjectDetails` et `useTaskReports`, avec bouton **Envoyer sur WhatsApp** pré-adressé (`buildClientReceptionWhatsAppUrl`) et `mailto:` pré-rempli dans `ClientReceptionPanel`.
+  2. **Signature tactile + Dépôt PV tamponné (Cachet humide)** sur la page publique `/reception/:token` (`ReceptionPage.tsx`) : 2 onglets (« Signer sur mon écran » via `SignaturePad` CNDP non biométrique, ou « Déposer le PV tamponné » avec compression image Canvas / PDF ≤ 1,5 Mo), affichage horaires & relevés techniques S/N, prévisualisation signature et téléchargement du scan cacheté côté direction dans `ClientReceptionPanel`.
+  3. **Mode Strict anti-fraude & Levée de réserves contradictoire** : masquage du pavé de signature sur l'appareil du technicien (`TaskReportDialog.tsx`) et du bouton `Signer client` (`TaskReportsViewer.tsx`) lorsque `organizations.reception_mode === 'strict'`, messages/statuts explicites « Correction soumise · en attente visa client » dans `LiftReservesDialog.tsx` et badges « Réceptionné à distance » / « Cachet humide » sur les cartes PV.
+  4. **Canal d'authentification & signature distante dans le Certificat PDF SHA-256** (`src/lib/reportExporters.ts`) : ajout de la ligne `CANAL D'AUTHENTIFICATION CLIENT` (*Terminal personnel du client* / *Dépôt du PV tamponné au cachet humide* / *Terminal de l'intervenant sur site*), rendu de la signature distante dans la 3e colonne `VISA & CACHET CLIENT`, et statut contradictoire de levée de réserves dans l'avenant PDF.
+- **DB migrations**: `20261219000100_sprint4_completion.sql` appliquée en production sur `esghduvpiqcuyqmnpfwg` (sans `DROP` : nouvelles colonnes sur `projects` et `client_receptions`, mise à jour `get_reception`, nouvelle RPC `submit_reception_v2` tout en préservant `submit_reception` 7-args pour la rétrocompatibilité des tests SQL).
+- **Edge Functions**: aucune modification.
+- **Checks**: `npx.cmd tsc --noEmit` (0 erreur), `npx.cmd vitest run` (63/63 tests passés sur 11 fichiers, +3 tests WhatsApp/canaux dans `reception.test.ts`), `npm.cmd run lint` (0 erreur), `npm.cmd run build` (11.25s), `supabase_mcp:get_advisors(security)` (0 erreur).
+- **Next step**: Campagne complète de tests automatisés de bout en bout (Claude Cowork / Playwright) puis lancement des premiers pilotes PME 14 jours.
+
+---
+
 ## 2026-12-19 — Synchronisation production Supabase (migration `20261218000800` + Edge Function `admin-users`)
 - **Scope**: Alignement complet entre `origin/main` (`4b0d4af`) et la production Supabase (`esghduvpiqcuyqmnpfwg`) suite aux PRs #12 à #17.
 - **DB migrations**: `20261218000800_reception_contact_phone.sql` appliquée en production (`get_reception` expose désormais `organization.phone` pour les boutons Appeler / WhatsApp sur `/reception/:token`).

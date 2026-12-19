@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { buildContactLinks, buildReceptionUrl, decisionNeedsComment, isReserveSettled, reserveStatus } from '@/lib/reception';
+import {
+  buildClientReceptionWhatsAppUrl,
+  buildContactLinks,
+  buildReceptionUrl,
+  decisionNeedsComment,
+  isReserveSettled,
+  RECEPTION_CHANNEL_LABELS,
+  reserveStatus,
+} from '@/lib/reception';
 
 const lifted = { delivery_status: 'avec_reserves', reserve_lifted_at: '2026-12-10T10:00:00Z' };
 
@@ -61,5 +69,40 @@ describe('buildContactLinks', () => {
     expect(buildContactLinks(null)).toBeNull();
     expect(buildContactLinks('')).toBeNull();
     expect(buildContactLinks('1234')).toBeNull();
+  });
+});
+
+describe('buildClientReceptionWhatsAppUrl', () => {
+  it('pré-adresse le lien WhatsApp vers le numéro officiel marocain du client', () => {
+    const url = buildClientReceptionWhatsAppUrl({
+      phone: '06 11 22 33 44',
+      url: 'https://quantro.ma/reception/abc123',
+      purpose: 'pv',
+      referenceCode: 'QTR-2026-0042',
+      projectName: 'Centrale Solaire 100 kWc',
+      organizationName: 'Atlas Energie',
+      recipientName: 'M. El Fassi',
+    });
+    expect(url.startsWith('https://wa.me/212611223344?text=')).toBe(true);
+    const decoded = decodeURIComponent(url.split('?text=')[1]);
+    expect(decoded).toContain('Bonjour M. El Fassi');
+    expect(decoded).toContain('QTR-2026-0042');
+    expect(decoded).toContain('https://quantro.ma/reception/abc123');
+    expect(decoded).toContain('Atlas Energie');
+  });
+
+  it('ouvre wa.me générique sans numéro si aucun WhatsApp officiel n’est configuré', () => {
+    const url = buildClientReceptionWhatsAppUrl({
+      phone: null,
+      url: 'https://quantro.ma/reception/xyz',
+      purpose: 'levee_reserves',
+    });
+    expect(url.startsWith('https://wa.me/?text=')).toBe(true);
+    expect(decodeURIComponent(url)).toContain('levée des réserves');
+  });
+
+  it('expose les libellés des canaux d’authentification', () => {
+    expect(RECEPTION_CHANNEL_LABELS.client_remote_link).toContain('Terminal personnel');
+    expect(RECEPTION_CHANNEL_LABELS.wet_stamp_upload).toContain('cachet humide');
   });
 });

@@ -41,6 +41,8 @@ All migrations live in `supabase/migrations/` in chronological order:
 8. `20261218000400_input_validation_rate_limits.sql` — Contraintes CHECK de longueur/format, `private.consume_rate_limit(key, max, window)`.
 9. `20261218000500_atomic_report_review.sql` — RPC `public.review_task_report(...)` et `public.decide_extension_request(...)` (SECURITY INVOKER, transactionnelles), trigger `task_reports_mark_task_done`.
 10. `20261218000600_client_reception_links.sql` — `organizations.reception_mode` (`souple`/`strict`), tables `reception_tokens` (haché, usage unique) et `client_receptions` (immuable), RPC `create_reception_link`, et `get_reception` / `submit_reception` accessibles à `anon`.
+11. `20261218000800_reception_contact_phone.sql` — Expose `organization.phone` dans `get_reception` pour les boutons Appeler / WhatsApp sur `/reception/:token`.
+12. `20261219000100_sprint4_completion.sql` — Contacts officiels client sur `projects` (`client_contact_name`, `client_contact_phone`, `client_contact_email`), colonnes `signature_data_url`, `stamped_scan_data_url`, `stamped_scan_name`, `reception_channel` sur `client_receptions`, mise à jour `get_reception` (horaires + relevés techniques) et nouvelle RPC `submit_reception_v2` (sans toucher à `submit_reception` 7-args pour la rétrocompatibilité des tests SQL).
 
 > Le numéro `20261218000700` (ancien hors ligne PowerSync, jamais appliqué en production) a été retiré : le hors ligne ne demande plus aucune migration.
 

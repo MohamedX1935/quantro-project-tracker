@@ -13,6 +13,7 @@ import {
   type ReportAttachment,
 } from '@/lib/reportFormatters';
 import { computeReportSha256, isReportSealed } from '@/lib/probativeUtils';
+import { DECISION_LABELS } from '@/lib/reception';
 import { READING_STATUS_META } from '@/lib/sectorPacks';
 
 interface LoadedImage {
@@ -626,19 +627,36 @@ export async function exportReportToPdf(
     y += 6;
   }
 
-  // --- AVENANT DE LEVÉE DE RÉSERVES (SPRINT 3) ---
+  // --- AVENANT DE LEVÉE DE RÉSERVES (SPRINT 3 & 4 CONTRADICTOIRE) ---
+  const remotePvReception =
+    report.client_receptions?.find((r) => r.purpose === 'pv') ?? null;
+  const remoteLiftReception =
+    report.client_receptions?.find((r) => r.purpose === 'levee_reserves') ?? null;
+
   if (report.delivery_status === 'avec_reserves' && report.reserve_lifted_at) {
     const liftLines = doc.splitTextToSize(
       report.reserve_lift_note || 'Réserves levées conformément aux prescriptions.',
       contentW - 10
     );
-    const liftBoxH = liftLines.length * 4.5 + 15;
+    const clientLiftLine = remoteLiftReception
+      ? remoteLiftReception.decision === 'reserves_levees'
+        ? `Visa client contradictoire : Levée validée par ${remoteLiftReception.signer_name} le ${new Date(remoteLiftReception.received_at).toLocaleString('fr-FR')} (Terminal client)`
+        : `Visa client contradictoire : Réserves maintenues par ${remoteLiftReception.signer_name} le ${new Date(remoteLiftReception.received_at).toLocaleString('fr-FR')}${remoteLiftReception.comment ? ` — ${remoteLiftReception.comment}` : ''}`
+      : null;
+    const clientLiftWrapped = clientLiftLine
+      ? doc.splitTextToSize(clientLiftLine, contentW - 10)
+      : [];
+    const liftBoxH =
+      liftLines.length * 4.5 +
+      (clientLiftWrapped.length > 0 ? clientLiftWrapped.length * 4 + 3 : 0) +
+      15;
     ensureSpace(liftBoxH + 4);
 
-    doc.setFillColor(234, 243, 238);
-    doc.setDrawColor(203, 225, 213);
+    const liftRefused = remoteLiftReception?.decision === 'reserves_maintenues';
+    doc.setFillColor(liftRefused ? 252 : 234, liftRefused ? 236 : 243, liftRefused ? 233 : 238);
+    doc.setDrawColor(liftRefused ? 232 : 203, liftRefused ? 180 : 225, liftRefused ? 168 : 213);
     doc.rect(margin, y, contentW, liftBoxH, 'FD');
-    doc.setFillColor(30, 86, 65);
+    doc.setFillColor(liftRefused ? 180 : 30, liftRefused ? 54 : 86, liftRefused ? 34 : 65);
     doc.rect(margin, y, 1.6, liftBoxH, 'F');
 
     const liftedDateStr = new Date(report.reserve_lifted_at).toLocaleString('fr-FR');
@@ -646,7 +664,7 @@ export async function exportReportToPdf(
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
-    doc.setTextColor(30, 86, 65);
+    doc.setTextColor(liftRefused ? 180 : 30, liftRefused ? 54 : 86, liftRefused ? 34 : 65);
     doc.text(
       `AVENANT — PROCÈS-VERBAL DE LEVÉE DE RÉSERVES (LE ${liftedDateStr.toUpperCase()})`,
       margin + 5,
@@ -657,6 +675,13 @@ export async function exportReportToPdf(
     doc.setFontSize(8.8);
     doc.setTextColor(24, 23, 21);
     doc.text(liftLines, margin + 5, y + 10.5);
+
+    if (clientLiftWrapped.length > 0) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.6);
+      doc.setTextColor(liftRefused ? 143 : 30, liftRefused ? 40 : 86, liftRefused ? 22 : 65);
+      doc.text(clientLiftWrapped, margin + 5, y + 11.5 + liftLines.length * 4.5);
+    }
 
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(7.3);
@@ -810,6 +835,61 @@ export async function exportReportToPdf(
         sh
       );
     }
+  } else if (remotePvReception) {
+    const remoteHeader = remotePvReception.signer_role
+      ? `${remotePvReception.signer_name} · ${remotePvReception.signer_role}`
+      : remotePvReception.signer_name;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(30, 86, 65);
+    doc.text(doc.splitTextToSize(remoteHeader, thirdW - 5)[0] || '', clientColX + 2.5, y + 10.5);
+
+    const remoteDateStr = new Date(remotePvReception.received_at).toLocaleString('fr-FR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    doc.setTextColor(90, 86, 80);
+    doc.text(
+      doc.splitTextToSize(
+        `${DECISION_LABELS[remotePvReception.decision]} · ${remoteDateStr}`,
+        thirdW - 5
+      )[0] || '',
+      clientColX + 2.5,
+      y + 14.8
+    );
+
+    if (
+      remotePvReception.signature_data_url &&
+      remotePvReception.signature_data_url.startsWith('data:image/png;base64,')
+    ) {
+      try {
+        doc.addImage(
+          remotePvReception.signature_data_url,
+          'PNG',
+          clientColX + 4,
+          y + 17,
+          thirdW - 8,
+          14
+        );
+      } catch {
+        // Ignorer si l'image base64 est invalide
+      }
+    } else if (remotePvReception.reception_channel === 'wet_stamp_upload') {
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(6.8);
+      doc.setTextColor(30, 86, 65);
+      doc.text('PV tamponné (cachet humide) déposé', clientColX + 2.5, y + 25);
+    } else {
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(6.8);
+      doc.setTextColor(90, 86, 80);
+      doc.text('Visa certifié sur terminal client', clientColX + 2.5, y + 25);
+    }
   } else {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
@@ -828,7 +908,7 @@ export async function exportReportToPdf(
 
   // --- CERTIFICAT D'INTÉGRITÉ & JOURNAL DE PREUVE (LOI 43-20 / ART. 334 C. COM.) ---
   const certHeaderH = 8.5;
-  const certRowsH = 38;
+  const certRowsH = 47.5;
   const certHashH = 14;
   const certFootH = 9.5;
   const certTotalH = certHeaderH + certRowsH + certHashH + certFootH;
@@ -880,6 +960,41 @@ export async function exportReportToPdf(
       ? `GPS ${report.signed_latitude}, ${report.signed_longitude} (±${report.signed_accuracy_m ?? 0}m)`
       : 'Non activée (opt-in)';
 
+  const authChannelLabel =
+    remotePvReception?.reception_channel === 'wet_stamp_upload'
+      ? 'Dépôt du PV tamponné au cachet humide (Lien certifié Direction)'
+      : remotePvReception
+      ? 'Terminal personnel du client (Lien certifié Direction)'
+      : report.client_signature_path
+      ? 'Terminal de l’intervenant sur site (signature tactile)'
+      : 'En attente de réception client';
+
+  const effectiveSignerStr = report.client_signer_name
+    ? `${report.client_signer_name}${report.client_signer_role ? ` (${report.client_signer_role})` : ''} · Consentement validé`
+    : remotePvReception
+    ? `${remotePvReception.signer_name}${remotePvReception.signer_role ? ` (${remotePvReception.signer_role})` : ''} · Visa distant validé`
+    : 'Non signé sur écran (parcours cachet humide / lien distant disponible)';
+
+  const effectiveSignTimeStr = report.client_signed_at
+    ? `${formatUtcIso(report.client_signed_at)}${
+        report.signature_captured_offline ? ' (saisie hors ligne)' : ''
+      } · ${gpsAuditStr}`
+    : remotePvReception
+    ? `${formatUtcIso(remotePvReception.received_at)} · Horodatage serveur`
+    : '—';
+
+  const effectiveStampStr = report.stamped_pv_path
+    ? `Archivé (${report.stamped_pv_name || 'Scan joint'})`
+    : remotePvReception?.stamped_scan_data_url
+    ? `Déposé par le client (${remotePvReception.stamped_scan_name || 'PV tamponné'})`
+    : 'Non rattaché';
+
+  const remoteDecisionSummary = remotePvReception
+    ? `${DECISION_LABELS[remotePvReception.decision]} (${formatUtcIso(remotePvReception.received_at)})`
+    : remoteLiftReception
+    ? `${DECISION_LABELS[remoteLiftReception.decision]} (${formatUtcIso(remoteLiftReception.received_at)})`
+    : '—';
+
   const certPairs: [string, string, string, string][] = [
     [
       'Référence & Identifiant unique',
@@ -897,21 +1012,19 @@ export async function exportReportToPdf(
     ],
     [
       'Signataire Client & Consentement',
-      report.client_signer_name
-        ? `${report.client_signer_name}${report.client_signer_role ? ` (${report.client_signer_role})` : ''} · Consentement validé`
-        : 'Non signé sur écran (parcours cachet humide disponible)',
+      effectiveSignerStr,
       'Horodatage & Position signature',
-      report.client_signed_at
-        ? `${formatUtcIso(report.client_signed_at)}${
-            report.signature_captured_offline ? ' (saisie hors ligne)' : ''
-          } · ${gpsAuditStr}`
-        : '—',
+      effectiveSignTimeStr,
+    ],
+    [
+      'Canal d’authentification client',
+      authChannelLabel,
+      'Décision réception distante',
+      remoteDecisionSummary,
     ],
     [
       'Archive PV Cachet Humide',
-      report.stamped_pv_path
-        ? `Archivé (${report.stamped_pv_name || 'Scan joint'})`
-        : 'Non rattaché',
+      effectiveStampStr,
       'Rapprochement BC / Facture',
       proj?.po_number
         ? `${proj.po_number}${proj.client_ice ? ` · ICE ${proj.client_ice}` : ''}`

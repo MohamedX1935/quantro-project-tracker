@@ -51,6 +51,9 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
   const [clientName, setClientName] = useState("");
   const [clientIce, setClientIce] = useState("");
   const [poNumber, setPoNumber] = useState("");
+  const [clientContactName, setClientContactName] = useState("");
+  const [clientContactPhone, setClientContactPhone] = useState("");
+  const [clientContactEmail, setClientContactEmail] = useState("");
   const [selectedEmployees, setSelectedEmployees] = useState<User[]>([]);
   const [isCreating, setIsCreating] = useState(false);
 
@@ -107,6 +110,9 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
       client_name: clientName,
       client_ice: normalizeIce(clientIce) ?? "",
       po_number: poNumber,
+      client_contact_name: clientContactName,
+      client_contact_phone: clientContactPhone,
+      client_contact_email: clientContactEmail,
       sector_pack: sectorPack,
       generatePackTasks: shouldGenerateTasks,
       employeeIds: selectedEmployees.map((e) => e.id),
@@ -132,6 +138,9 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
       setClientName("");
       setClientIce("");
       setPoNumber("");
+      setClientContactName("");
+      setClientContactPhone("");
+      setClientContactEmail("");
       setSelectedEmployees([]);
       onOpenChange(false);
     }
@@ -322,6 +331,47 @@ const CreateProjectDialog = ({ open, onOpenChange }: CreateProjectDialogProps) =
                     placeholder="0015…"
                     className="h-9 rounded-[5px] border-[#D6D1C7] bg-white font-mono text-xs"
                   />
+                </div>
+              </div>
+              <div className="border-t border-[#E8E4DC] pt-2.5">
+                <p className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#6E6963]">
+                  Contact officiel de réception client (pré-remplissage WhatsApp &amp; Email des liens PV)
+                </p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-medium text-[#44403B]">
+                      Référent client
+                    </Label>
+                    <Input
+                      value={clientContactName}
+                      onChange={(e) => setClientContactName(e.target.value)}
+                      placeholder="Ex. Rachid El Fassi"
+                      className="h-9 rounded-[5px] border-[#D6D1C7] bg-white text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-medium text-[#44403B]">
+                      WhatsApp officiel
+                    </Label>
+                    <Input
+                      value={clientContactPhone}
+                      onChange={(e) => setClientContactPhone(e.target.value)}
+                      placeholder="+212 6 00 00 00 00"
+                      className="h-9 rounded-[5px] border-[#D6D1C7] bg-white font-mono text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-medium text-[#44403B]">
+                      Email officiel
+                    </Label>
+                    <Input
+                      type="email"
+                      value={clientContactEmail}
+                      onChange={(e) => setClientContactEmail(e.target.value)}
+                      placeholder="reception@client.ma"
+                      className="h-9 rounded-[5px] border-[#D6D1C7] bg-white text-xs"
+                    />
+                  </div>
                 </div>
               </div>
             </div>

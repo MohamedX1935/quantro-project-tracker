@@ -17,6 +17,9 @@ export interface Project {
   client_name: string | null;
   client_ice: string | null;
   po_number: string | null;
+  client_contact_name?: string | null;
+  client_contact_phone?: string | null;
+  client_contact_email?: string | null;
   sector_pack?: string | null;
   organization_id?: string;
   created_at: string;
@@ -34,6 +37,9 @@ interface ProjectContextType {
     client_name?: string;
     client_ice?: string;
     po_number?: string;
+    client_contact_name?: string;
+    client_contact_phone?: string;
+    client_contact_email?: string;
     sector_pack?: string | null;
     generatePackTasks?: boolean;
     employeeIds?: string[];
@@ -49,6 +55,9 @@ interface ProjectContextType {
       client_name?: string | null;
       client_ice?: string | null;
       po_number?: string | null;
+      client_contact_name?: string | null;
+      client_contact_phone?: string | null;
+      client_contact_email?: string | null;
       sector_pack?: string | null;
     }
   ) => Promise<boolean>;
@@ -107,6 +116,9 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
     client_name?: string;
     client_ice?: string;
     po_number?: string;
+    client_contact_name?: string;
+    client_contact_phone?: string;
+    client_contact_email?: string;
     sector_pack?: string | null;
     generatePackTasks?: boolean;
     employeeIds?: string[];
@@ -124,6 +136,9 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
         client_name: projectData.client_name?.trim() || null,
         client_ice: projectData.client_ice?.trim() || null,
         po_number: projectData.po_number?.trim() || null,
+        client_contact_name: projectData.client_contact_name?.trim() || null,
+        client_contact_phone: projectData.client_contact_phone?.trim() || null,
+        client_contact_email: projectData.client_contact_email?.trim() || null,
         sector_pack: packId === 'standard' ? null : packId,
         created_by: user.id,
       };
@@ -222,6 +237,9 @@ export const ProjectProvider = ({ children }: { children: ReactNode }) => {
       client_name?: string | null;
       client_ice?: string | null;
       po_number?: string | null;
+      client_contact_name?: string | null;
+      client_contact_phone?: string | null;
+      client_contact_email?: string | null;
     }
   ): Promise<boolean> => {
     try {

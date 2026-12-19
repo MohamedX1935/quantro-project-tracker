@@ -328,6 +328,9 @@ export type Database = {
       }
       projects: {
         Row: {
+          client_contact_email: string | null
+          client_contact_name: string | null
+          client_contact_phone: string | null
           client_ice: string | null
           client_name: string | null
           created_at: string
@@ -344,6 +347,9 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          client_contact_email?: string | null
+          client_contact_name?: string | null
+          client_contact_phone?: string | null
           client_ice?: string | null
           client_name?: string | null
           created_at?: string
@@ -359,6 +365,9 @@ export type Database = {
           sector_pack?: string | null
         }
         Update: {
+          client_contact_email?: string | null
+          client_contact_name?: string | null
+          client_contact_phone?: string | null
           client_ice?: string | null
           client_name?: string | null
           created_at?: string
@@ -422,6 +431,10 @@ export type Database = {
           signer_role: string | null
           signer_email: string | null
           comment: string | null
+          signature_data_url: string | null
+          stamped_scan_data_url: string | null
+          stamped_scan_name: string | null
+          reception_channel: string
           report_integrity_sha256: string | null
           received_at: string
           user_agent: string | null
@@ -670,6 +683,22 @@ export type Database = {
           p_signer_email?: string | null
           p_comment?: string | null
           p_consent?: boolean
+        }
+        Returns: Json
+      }
+      submit_reception_v2: {
+        Args: {
+          p_token: string
+          p_decision: string
+          p_signer_name: string
+          p_signer_role?: string | null
+          p_signer_email?: string | null
+          p_comment?: string | null
+          p_consent?: boolean
+          p_signature_data_url?: string | null
+          p_stamped_scan_data_url?: string | null
+          p_stamped_scan_name?: string | null
+          p_channel?: string
         }
         Returns: Json
       }

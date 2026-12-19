@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { CheckCircle2, FileText, Loader2, Upload, X } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
+import { useOrganization } from "@/contexts/OrganizationContext";
 import type { LiftReservesInput, TaskReport } from "@/hooks/useTaskReports";
 
 interface LiftReservesDialogProps {
@@ -29,6 +30,8 @@ const LiftReservesDialog = ({
   onOpenChange,
   onConfirmLift,
 }: LiftReservesDialogProps) => {
+  const { organization } = useOrganization();
+  const isStrictMode = organization?.reception_mode === "strict";
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [note, setNote] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -62,10 +65,16 @@ const LiftReservesDialog = ({
       });
       if (ok) {
         toast({
-          title: "Réserves levées avec succès",
-          description: `L'avenant de levée de réserves a été rattaché au PV ${
-            report.reference_code || ""
-          }.`,
+          title: isStrictMode
+            ? "Correction soumise · en attente visa client"
+            : "Réserves levées avec succès",
+          description: isStrictMode
+            ? `Le constat de reprise a été consigné sur ${
+                report.reference_code || "ce PV"
+              }. Envoyez le lien de visa de levée des réserves au client pour la clôture contradictoire.`
+            : `L'avenant de levée de réserves a été rattaché au PV ${
+                report.reference_code || ""
+              }.`,
         });
         onOpenChange(false);
       }
@@ -178,7 +187,9 @@ const LiftReservesDialog = ({
           </div>
 
           <p className="font-mono text-[10px] leading-relaxed text-[#6E6963]">
-            Intégrité probante : le PV initial et son empreinte SHA-256 restent intacts ; ce constat horodaté s’ajoute en avenant officiel de levée de réserves sur le PDF.
+            {isStrictMode
+              ? "Mode strict actif : votre constat de reprise passe en « En attente visa client » jusqu'à confirmation contradictoire du client via son lien personnel. Le PV initial et son empreinte SHA-256 restent intacts."
+              : "Intégrité probante : le PV initial et son empreinte SHA-256 restent intacts ; ce constat horodaté s’ajoute en avenant officiel de levée de réserves sur le PDF."}
           </p>
 
           <div className="flex justify-end gap-2 border-t border-[#EFECE6] pt-3">
@@ -202,7 +213,7 @@ const LiftReservesDialog = ({
               ) : (
                 <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
               )}
-              Confirmer la levée des réserves
+              {isStrictMode ? "Soumettre la correction au client" : "Confirmer la levée des réserves"}
             </Button>
           </div>
         </div>
