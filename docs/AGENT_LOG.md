@@ -5,6 +5,15 @@ Chronological trace of all engineering sessions, deployments, migrations, and ha
 
 ---
 
+## 2026-12-19 — Synchronisation production Supabase (migration `20261218000800` + Edge Function `admin-users`)
+- **Scope**: Alignement complet entre `origin/main` (`4b0d4af`) et la production Supabase (`esghduvpiqcuyqmnpfwg`) suite aux PRs #12 à #17.
+- **DB migrations**: `20261218000800_reception_contact_phone.sql` appliquée en production (`get_reception` expose désormais `organization.phone` pour les boutons Appeler / WhatsApp sur `/reception/:token`).
+- **Edge Functions**: `admin-users` (validation `zod`, `reset_password`, rate limiting en base) redéployée en production sur `esghduvpiqcuyqmnpfwg`.
+- **Checks**: `git pull --ff-only origin main`, `npm install`, `tsc --noEmit` (0 erreur), `vitest run` (60/60 tests passés), `vite build` OK.
+- **Next step**: Tests terrain en conditions réelles (`/reception/:token`, mode strict/souple, hors-ligne mobile) puis lancement des premiers pilotes PME 14 jours.
+
+---
+
 ## 2026-12-18 — Hors ligne simplifié : cache de lecture + file d'envoi, sans licence ni serveur
 - **Scope**: Demande du propriétaire : le hors ligne n'est pas une option à activer ni une licence de 14 jours. Quand le réseau manque (surtout sur mobile), on continue à saisir, tout est gardé sur l'appareil et envoyé à la base au retour du réseau ; à la relance sans réseau, on revoit les dernières données connues. PowerSync, `offline_enabled`, `sync_grants`, la licence et le bouton root « Activer le hors ligne » sont retirés. Nouveau : cache de lecture au niveau du `fetch` de supabase-js, file d'envoi IndexedDB (statut des tâches, demandes de prolongation), fusion des conflits champ par champ avec verrou `updated_at`, bandeau « Hors ligne · données de HH:MM · N modifications en attente », relecture automatique au retour du réseau.
 - **Key files**: `src/lib/offline/{idb,merge,status,readCache,outbox,useOfflineSync,profileCache}.ts`, `src/integrations/supabase/client.ts`, `src/components/OfflineBanner.tsx`, `src/components/AppShell.tsx`, `src/hooks/{useEmployeeTasks,useExtensionRequests,useTaskReports,useAdminStats,useSupabaseAuth,useSafeLogout}.ts(x)`, `src/contexts/{ProjectContext,OrganizationContext}.tsx`, `src/components/{EmployeeTasks,OrganizationsManager}.tsx`, `e2e/offline.spec.ts`, `docs/HORS_LIGNE.md`. Supprimés : `powersync/`, `scripts/{validate-sync-config.mjs,powersync-test.sh,powersync-assert.mjs,offline-e2e.mjs}`, job CI `powersync`, paquets `@powersync/*`, `'wasm-unsafe-eval'` de la CSP.
